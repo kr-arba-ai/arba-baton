@@ -177,7 +177,7 @@ def make_context(
     *,
     approvals: Any = None,
     backup: Script | None = None,
-    efforts: Mapping[str, str] | None = None,
+    levels: Mapping[str, Any] | None = None,  # 설정에서 정한 생각하는 정도들
     **options: Any,
 ) -> RunContext:
     return RunContext(
@@ -192,5 +192,5 @@ def make_context(
         model="demo:fake",
         light_model="demo:fake",
         fallback_models=("demo:backup",) if backup else (),
-        efforts=efforts or {},
+        **(levels or {}),
     )

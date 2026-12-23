@@ -421,7 +421,9 @@ class RunManager:
             services=self.services,
             model=model,
             light_model=models.light(model, values["light_model"]),
+            light_effort=values["light_effort"],
             fallback_models=models.backups(model, values["fallback_models"]),
+            fallback_efforts=values["fallback_efforts"],
             efforts=values["efforts"],
         )
         return context, [Tracer(self.db, active.recorder, context.meter, values["prices"])]

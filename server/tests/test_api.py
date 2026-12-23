@@ -158,13 +158,21 @@ async def test_knowledge_and_settings(http: httpx.AsyncClient) -> None:
     options = values["options"]
     assert values["efforts"] == {"demo:team": "low"} and options["approval"] == "risky" and "grants" not in options
     assert options["model"] == options["effort"] == "", "작업에서 고른 모델과 정도는 기본값이 되지 않는다"
-    assert (await http.patch("/api/settings", json={"efforts": {"demo:team": "ultra"}})).status_code == 422
+    assert (values["light_effort"], values["fallback_efforts"]) == ("", {})
+    own = {"light_effort": "none", "fallback_models": ["demo:team"], "fallback_efforts": {"demo:team": "high"}}
+    assert (await http.patch("/api/settings", json=own)).status_code == 204
+    assert (await http.get("/api/settings")).json() == values | own, "보낸 것만 바뀐다"
+    assert (await http.patch("/api/settings", json={"light_effort": ""})).status_code == 204
+    assert (await http.get("/api/settings")).json()["light_effort"] == ""
+    for wrong in ({"efforts": {"demo:team": "ultra"}}, {"light_effort": "ultra"}, {"fallback_efforts": {"team": "low"}}):
+        assert (await http.patch("/api/settings", json=wrong)).status_code == 422
 
     answers = await asyncio.gather(*(http.get("/api/models") for _ in range(4)))  # 화면을 열면 한꺼번에 여러 번 부른다
     assert [a.status_code for a in answers] == [200] * 4
     providers = {p["id"]: p for p in answers[0].json()}
     (team,) = providers["demo"]["models"]
-    assert providers["demo"]["ready"] and team["efforts"] == ["low", "medium", "high"] and team["effort"] == "medium"
+    assert providers["demo"]["ready"] and team["efforts"] == ["low", "medium", "high"]
+    assert (team["effort"], team["light_effort"]) == ("medium", "low")
     assert len(providers["anthropic"]["models"]) > 3
     graph = (await http.get("/api/graph")).json()
     assert {"prepare", "plan", "confirm", "dispatch", "review", "report"} <= {n["id"] for n in graph["nodes"]}

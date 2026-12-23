@@ -21,8 +21,10 @@ class Config:
         base = {
             "default_model": self._env.default_model,
             "light_model": self._env.light_model,
+            "light_effort": "",  # 가벼운 모델이 생각할 정도. 비어 있으면 얕게
             "fallback_models": [m.strip() for m in self._env.fallback_models.split(",") if m.strip()],
-            "efforts": {},  # 모델마다 정해 둔 생각하는 정도
+            "fallback_efforts": {},  # 대신 쓸 때 생각할 정도. 적지 않은 모델은 `efforts`대로
+            "efforts": {},  # 모델마다 정해 둔, 평소 생각할 정도
             "options": {},  # 입력창의 기본 선택
             "prices": {},  # 직접 적은 단가
         }

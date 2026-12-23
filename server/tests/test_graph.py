@@ -262,6 +262,15 @@ async def test_a_level_belongs_to_the_model_it_was_chosen_for(tmp_path: Path) ->
     saved = {"demo:fake": "low", "demo:backup": "max"}
     for chosen, used in {"": "low", "high": "high"}.items():
         script = lambda call: lead(answer="답")  # noqa: E731
-        _, _, context = await run(script, tmp_path / used, backup=script, effort=chosen, efforts=saved)
+        _, _, context = await run(script, tmp_path / used, backup=script, effort=chosen, levels={"efforts": saved})
         asked = set(context.services.models.asked)
         assert asked == {("demo:fake", used, False), ("demo:backup", "max", False), ("demo:fake", "", True)}
+
+    # 가벼운 일을 할 때와 대신 쓸 때의 정도는 같은 모델이어도 따로 정한다
+    own = {"efforts": saved, "light_effort": "none", "fallback_efforts": {"demo:backup": "medium"}}
+    _, _, context = await run(script, tmp_path, backup=script, levels=own)
+    assert set(context.services.models.asked) == {
+        ("demo:fake", "low", False),
+        ("demo:backup", "medium", False),
+        ("demo:fake", "none", True),
+    }

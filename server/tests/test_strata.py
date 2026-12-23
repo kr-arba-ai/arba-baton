@@ -88,12 +88,15 @@ async def test_says_what_to_do_to_connect(rig: Rig) -> None:
 async def test_thinks_as_deep_as_the_model_can(rig: Rig) -> None:
     models = await rig.models()
     (found,) = next(p for p in await models.catalog() if p["id"] == "strata")["models"]
-    assert found == {"id": SPEC, "name": MODEL, "efforts": ["none", "low", "high", "xhigh"], "effort": ""}
+    assert found == {"id": SPEC, "name": MODEL, "efforts": ["none", "low", "high", "xhigh"], "effort": "", "light_effort": "low"}
     for wanted, sent in {"medium": "high", "max": "xhigh", "none": "none"}.items():
         assert (await _asked(rig, models.get(SPEC, wanted)))["reasoning"] == {"effort": sent}
         assert (models.get(SPEC, wanted).metadata or {})[EFFORT] == sent
     assert "reasoning" not in await _asked(rig, models.get(SPEC)), "고르지 않으면 Strata에서 정한 대로 생각한다"
-    assert (await _asked(rig, models.get(SPEC, "xhigh", light=True)))["reasoning"] == {"effort": "low"}
+    for wanted, sent in {"": "low", "none": "none", "medium": "high"}.items():  # 가벼운 일은 고르지 않았을 때만 얕게
+        assert (await _asked(rig, models.get(SPEC, wanted, light=True)))["reasoning"] == {"effort": sent}
+    for wanted in ("", "high"):  # 목록에 없는 모델은 정도를 받는지 모르므로 고른 것만 보낸다
+        assert (models.get("strata:other", wanted, light=True).metadata or {})[EFFORT] == wanted
 
 
 async def _asked(rig: Rig, model: BaseChatModel) -> dict[str, object]:

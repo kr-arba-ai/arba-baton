@@ -39,6 +39,7 @@ log = logging.getLogger(__name__)
 
 SPEC = "baton_model"  # 모델의 metadata에서 `제공자:모델`이 들어 있는 칸
 EFFORT = "baton_effort"  # 그 모델에 보낸 생각하는 정도가 들어 있는 칸
+LIGHT = "low"  # 확인과 요약처럼 가벼운 일을 할 때, 따로 정하지 않았으면 이만큼만 생각한다
 CATALOG_FOR = 60.0  # 제공자의 상태를 다시 확인하는 간격(초)
 
 
@@ -149,11 +150,10 @@ class ModelRegistry:
         await asyncio.gather(*(runtime.close() for _, runtime in self._clis.values()))
 
     def get(self, spec: str, effort: str = "", *, light: bool = False) -> BaseChatModel:
-        """`effort`가 그 모델에 없는 단계면 가장 가까운 단계로 부른다. 가벼운 일(`light`)은 늘 얕게 생각하게 한다."""
+        """`effort`가 그 모델에 없는 단계면 가장 가까운 단계로 부른다. 비어 있으면 모델의 기본으로, 가벼운 일(`light`)이면 얕게 부른다."""
         known = self._known.get(spec)
-        if light:
-            effort = "low" if known else ""  # 목록에 없는 모델은 생각하는 정도를 받는지 모르므로 보내지 않는다
-        effort = known.efforts.fit(effort) if known else effort
+        if known:  # 목록에 없는 모델은 어떤 단계를 받는지 모르므로 사람이 고른 것만 그대로 보낸다
+            effort = known.efforts.fit(effort or (LIGHT if light else ""))
         key = (spec, effort, known)
         if key not in self._cache:
             model = self._build(*split_spec(spec), effort or None, known)
@@ -243,7 +243,13 @@ class ModelRegistry:
                         "ready": look.ready,
                         "detail": look.detail,
                         "models": [
-                            {"id": f"{p.id}:{m.name}", "name": m.name, "efforts": list(m.efforts.levels), "effort": m.efforts.default}
+                            {
+                                "id": f"{p.id}:{m.name}",
+                                "name": m.name,
+                                "efforts": list(m.efforts.levels),
+                                "effort": m.efforts.default,
+                                "light_effort": m.efforts.fit(LIGHT),
+                            }
                             for m in look.models
                         ],
                         "web": bool(p.web_tools),

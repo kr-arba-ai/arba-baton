@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 
 import baton
 from baton.api.deps import App
-from baton.domain.effort import Level
+from baton.domain.effort import Effort, Level
 from baton.domain.policy import RunOptions
 from baton.llm.pricing import find_price
 from baton.llm.registry import split_spec
@@ -30,8 +30,10 @@ class PriceBody(BaseModel):
 class SettingsBody(BaseModel):
     default_model: str | None = None
     light_model: str | None = None
+    light_effort: Effort | None = Field(None, description="가벼운 모델이 생각할 정도. 빈 글이면 얕게")
     fallback_models: list[str] | None = None
-    efforts: dict[str, Level] | None = Field(None, description="모델마다 생각하는 정도. 적지 않은 모델은 그 모델의 기본대로")
+    fallback_efforts: dict[str, Level] | None = Field(None, description="대신 쓸 때 생각할 정도. 적지 않은 모델은 `efforts`대로")
+    efforts: dict[str, Level] | None = Field(None, description="모델마다 평소 생각할 정도. 적지 않은 모델은 그 모델의 기본대로")
     options: RunOptions | None = None
     prices: dict[str, PriceBody] | None = None
 
@@ -56,9 +58,11 @@ async def get_settings(app: App) -> dict[str, Any]:
 async def save_settings(app: App, body: SettingsBody) -> None:
     """새 작업의 기본값을 바꾼다. 보낸 것만 바뀐다."""
     values = body.model_dump(exclude_none=True)
-    for spec in [values.get("default_model"), values.get("light_model"), *values.get("fallback_models", []), *values.get("efforts", {})]:
-        if spec:
-            split_spec(spec)
+    named = [values.get("default_model"), values.get("light_model")]
+    for key in ("fallback_models", "fallback_efforts", "efforts"):
+        named += values.get(key, [])
+    for spec in filter(None, named):
+        split_spec(spec)
     if body.options:
         # 작업마다 고르는 것은 빼고 저장한다. 모델과 정도의 기본값은 `default_model`과 `efforts`에 따로 있다
         values["options"] = body.options.model_dump(exclude={"model", "effort", "grants"})

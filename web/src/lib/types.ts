@@ -268,6 +268,8 @@ export interface Model {
   efforts: Level[];
   /** 고르지 않았을 때의 정도. 제공자가 알려 주지 않으면 빈 글 */
   effort: Effort;
+  /** 확인이나 요약처럼 가벼운 일을 맡았을 때, 고르지 않았으면 쓸 정도 */
+  light_effort: Effort;
   price: { input: number; output: number } | null;
 }
 
@@ -284,8 +286,12 @@ export interface Provider {
 export interface Settings {
   default_model: string;
   light_model: string;
+  /** 가벼운 모델이 생각할 정도. 빈 글이면 그 모델의 `light_effort` */
+  light_effort: Effort;
   fallback_models: string[];
-  /** 모델마다 따로 정해 둔 생각하는 정도 */
+  /** 대신 쓸 때 생각할 정도. 여기에 없는 모델은 평소대로 */
+  fallback_efforts: Record<string, Level>;
+  /** 모델마다 정해 둔, 평소 생각할 정도 */
   efforts: Record<string, Level>;
   options: RunOptions;
   prices: Record<string, { input: number; output: number; cache_read?: number | null }>;

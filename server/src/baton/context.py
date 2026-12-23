@@ -59,8 +59,10 @@ class RunContext:
     services: Services
     model: str  # 이 작업의 기본 모델. 에이전트에 따로 정한 모델이 있으면 그것이 우선이다
     light_model: str  # 결과 확인, 요약처럼 가벼운 일에 쓰는 모델
+    light_effort: str = ""  # 가벼운 일을 할 때 생각할 정도. 빈 값이면 얕게
     fallback_models: tuple[str, ...] = ()
-    efforts: Mapping[str, str] = field(default_factory=dict)  # 설정에서 모델마다 정해 둔 생각하는 정도
+    fallback_efforts: Mapping[str, str] = field(default_factory=dict)  # 대신 쓸 때 생각할 정도. 없으면 평소대로
+    efforts: Mapping[str, str] = field(default_factory=dict)  # 설정에서 모델마다 정해 둔, 평소 생각할 정도
     step_id: str | None = None
 
     def for_step(self, step_id: str) -> RunContext:

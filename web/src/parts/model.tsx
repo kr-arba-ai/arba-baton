@@ -31,6 +31,7 @@ export const modelOf = (spec: string, providers: Provider[] = []): Model =>
     name: spec,
     efforts: COMMON,
     effort: "",
+    light_effort: "",
     price: null,
   };
 
@@ -122,36 +123,39 @@ export function ModelMenu({
   );
 }
 
-/** 모델에 늘 쓸 정도를 바꾼 목록. 모델의 기본과 같으면 따로 적어 두지 않는다. */
-export function withEffort(efforts: Settings["efforts"], model: Model, effort: Effort): Settings["efforts"] {
-  const { [model.id]: _, ...others } = efforts;
-  return effort && effort !== model.effort ? { ...others, [model.id]: effort } : others;
+/** 모델마다 정해 둔 정도에서 하나를 바꾼 목록. 빈 값이면 정해 둔 것을 지운다. */
+export function withEffort(efforts: Settings["efforts"], spec: string, effort: Effort): Settings["efforts"] {
+  const { [spec]: _, ...others } = efforts;
+  return effort ? { ...others, [spec]: effort } : others;
 }
 
-/** 모델 하나에 늘 쓸 정도를 고른다. */
+/** 모델 하나가 생각할 정도를 고른다. `usual`은 고르지 않았을 때의 정도다. 그것을 고르면 빈 값을 주어 따로 저장하지 않는다. */
 export function EffortSelect({
   model,
-  efforts,
+  value,
+  usual,
   onChange,
-  label,
-  className,
+  ...rest
 }: {
   model: Model;
-  efforts: Settings["efforts"];
-  onChange: (efforts: Settings["efforts"]) => void;
+  value: Effort | undefined;
+  usual: Effort;
+  onChange: (effort: Effort) => void;
   label: string;
+  prefix?: string;
   className?: string;
 }) {
+  const chosen = value || usual;
+  const levels = EFFORTS.filter((e) => e.value === chosen || model.efforts.includes(e.value)).map((e) => {
+    if (!model.efforts.includes(e.value)) return { ...e, hint: "이 모델에 없어 가장 가까운 정도로 생각합니다" };
+    return e.value === usual ? { ...e, label: `${e.label} (기본)` } : e;
+  });
   return (
     <Select
-      label={label}
-      className={className}
-      value={efforts[model.id] || model.effort}
-      onChange={(next: Effort) => onChange(withEffort(efforts, model, next))}
-      choices={[
-        ...(model.effort ? [] : [{ value: "" as const, label: "기본", hint: "모델에 정해진 대로" }]),
-        ...levelsOf(model).map((e) => (e.value === model.effort ? { ...e, label: `${e.label} (기본)` } : e)),
-      ]}
+      {...rest}
+      value={chosen}
+      onChange={(next: Effort) => onChange(next === usual ? "" : next)}
+      choices={[...(usual ? [] : [{ value: "" as const, label: "기본", hint: "모델에 정해진 대로" }]), ...levels]}
     />
   );
 }

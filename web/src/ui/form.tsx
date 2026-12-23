@@ -81,6 +81,7 @@ export function Select<V extends string>({
   onChange,
   choices,
   label,
+  prefix,
   className,
   placeholder,
 }: {
@@ -88,6 +89,8 @@ export function Select<V extends string>({
   onChange: (value: V) => void;
   choices: Choice<V>[];
   label: string;
+  /** 고른 값 앞에 흐리게 붙여 무엇을 고르는 칸인지 알려 주는 말 */
+  prefix?: string;
   className?: string;
   placeholder?: string;
 }) {
@@ -98,7 +101,8 @@ export function Select<V extends string>({
         aria-label={label}
         className={cn(BOX, "flex h-9 cursor-pointer items-center justify-between gap-2 text-left", className)}
       >
-        <span className="min-w-0 truncate">
+        {prefix && <span className="shrink-0 text-ink-3 text-xs">{prefix}</span>}
+        <span className="min-w-0 flex-1 truncate">
           <BaseSelect.Value placeholder={placeholder} />
         </span>
         <ChevronDown className="size-4 shrink-0 text-ink-3" />

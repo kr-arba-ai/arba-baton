@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import { asking, expect, start, status, test } from "./app";
 
 test("지식: 문서를 넣고, 찾아보고, 지운다", async ({ page }) => {
@@ -133,13 +134,15 @@ test("평가: 문제를 만들고, 돌리고, 결과를 본다", async ({ page }
   await expect(page.getByText("아직 문제가 없습니다")).toBeVisible();
 });
 
+const QWEN = "strata:qwen4-35b-a3b-ud-q4_k_xl";
+const box = (page: Page, name: string) => page.getByRole("combobox", { name, exact: true });
+async function pick(page: Page, name: string, option: RegExp) {
+  await box(page, name).click();
+  await page.getByRole("option", { name: option }).click();
+}
+
 test("설정: 바꾼 것이 남는다", async ({ page }) => {
   await page.goto("/settings");
-  const pick = async (label: string, option: RegExp) => {
-    await page.getByRole("combobox", { name: label, exact: true }).click();
-    await page.getByRole("option", { name: option }).click();
-  };
-  await pick("생각하는 정도", /^높음/);
   await page.getByRole("button", { name: "동시에 하는 단계 늘리기" }).click();
   await page.getByLabel("모델", { exact: true }).fill("ollama:qwen3");
   await page.getByLabel(/읽기 단가/).fill("0.1");
@@ -151,13 +154,63 @@ test("설정: 바꾼 것이 남는다", async ({ page }) => {
 
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-  await expect(page.getByRole("combobox", { name: "생각하는 정도", exact: true })).toContainText("높음");
   await expect(page.getByText("4", { exact: true })).toBeVisible();
   await page.getByRole("listitem").filter({ hasText: "ollama:qwen3" }).getByRole("button", { name: "지우기" }).click();
   await expect(page.getByText("ollama:qwen3")).toHaveCount(0);
   await page.getByRole("radio", { name: "밝게" }).click();
-  await pick("생각하는 정도", /^보통/);
   await page.getByRole("button", { name: "동시에 하는 단계 줄이기" }).click();
+});
+
+test("설정: 기본 모델, 가벼운 모델, 대신 쓸 모델이 생각하는 정도를 따로 정한다", async ({ page }) => {
+  const main = "기본 모델이 생각하는 정도";
+  const light = "가벼운 모델이 생각하는 정도";
+  const standIn = "Qwen4 35B A3B 대신 쓸 때 생각하는 정도";
+  const saved = async () => {
+    const { efforts, light_effort, fallback_models, fallback_efforts } = await (await page.request.get("/api/settings")).json();
+    return [efforts, light_effort, fallback_models, fallback_efforts];
+  };
+  await page.goto("/settings");
+  await expect(box(page, main)).toContainText("보통 (기본)");
+  await pick(page, main, /^낮음/);
+
+  await expect(box(page, light)).toContainText("낮음 (기본)");
+  await pick(page, light, /^높음/);
+  await pick(page, "가벼운 모델", /^Qwen4/);
+  await expect(box(page, light)).toContainText("높음"); // 바꾼 모델에도 있는 정도면 그대로 둔다
+  await pick(page, light, /^끄기/);
+  await pick(page, "가벼운 모델", /^데모 모델/);
+  await expect(box(page, light)).toContainText("낮음 (기본)"); // 없는 정도면 처음으로 돌아간다
+  await pick(page, light, /^높음/);
+
+  await page.getByText("Strata (로컬)").click();
+  await pick(page, "Qwen4 35B A3B 생각하는 정도", /^아주 높음/);
+  await pick(page, "대신 쓸 모델 더하기", /^Qwen4/);
+  await expect(box(page, standIn)).toContainText("아주 높음 (기본)"); // 고르지 않으면 그 모델의 평소 정도다
+  await pick(page, standIn, /^끄기/);
+  await expect.poll(saved).toEqual([{ "demo:team": "low", [QWEN]: "xhigh" }, "high", [QWEN], { [QWEN]: "none" }]);
+
+  await start(page);
+  await asking(page).getByRole("button", { name: "시작하기" }).click();
+  await asking(page).getByRole("button", { name: "11:30" }).click();
+  await expect(asking(page)).toContainText("html.parser"); // 첫 단계의 결과를 확인한 뒤다
+  await page.getByRole("tab", { name: "추적" }).click();
+  for (const [who, level] of Object.entries({ 총괄: "낮음", 검토: "높음" })) {
+    await page
+      .getByRole("button", { name: new RegExp(who) })
+      .first()
+      .click();
+    const call = page.getByRole("dialog", { name: `${who} 호출` });
+    await expect(call).toContainText(`생각하는 정도${level}`);
+    await call.getByRole("button", { name: "닫기" }).click();
+  }
+
+  await page.goto("/settings");
+  await expect(box(page, main)).toContainText("낮음");
+  await expect(box(page, light)).toContainText("높음");
+  await expect(box(page, standIn)).toContainText("끄기");
+  await page.getByRole("button", { name: "빼기" }).click();
+  await expect.poll(saved).toEqual([{ "demo:team": "low", [QWEN]: "xhigh" }, "high", [], {}]);
+  await page.request.patch("/api/settings", { data: { efforts: {}, light_effort: "" } });
 });
 
 test("홈: 고른 선택을 기본값으로 저장한다", async ({ page }) => {
@@ -201,23 +254,16 @@ test("모델: 그 모델이 받는 만큼만 생각하는 정도를 고르고, �
   await expect(page.getByRole("button", { name: "지금 고른 것을 기본값으로 저장" })).toHaveCount(0);
 
   await page.goto("/settings");
-  await expect(page.getByRole("combobox", { name: "기본 모델" })).toContainText("Qwen4 35B A3B");
-  await expect(page.getByRole("combobox", { name: "생각하는 정도", exact: true })).toContainText("아주 높음");
+  await expect(box(page, "기본 모델")).toContainText("Qwen4 35B A3B");
+  await expect(box(page, "기본 모델이 생각하는 정도")).toContainText("아주 높음");
   await page.getByText("데모 (키 없이 체험)").click();
   await page.getByRole("combobox", { name: "데모 모델 생각하는 정도" }).click();
   await expect(page.getByRole("option")).toHaveText([/^낮음/, /^보통 \(기본\)/, /^높음/]);
   await page.getByRole("option", { name: /^낮음/ }).click();
   await expect
     .poll(async () => (await (await page.request.get("/api/settings")).json()).efforts)
-    .toEqual({ "strata:qwen4-35b-a3b-ud-q4_k_xl": "xhigh", "demo:team": "low" });
-
-  await page.request.patch("/api/settings", { data: { default_model: "demo:team", efforts: { "demo:team": "low" } } });
-  await start(page);
-  await expect(asking(page)).toContainText("이 계획대로 시작할까요?");
-  await page.getByRole("tab", { name: "추적" }).click();
-  await page.getByRole("button", { name: /총괄/ }).first().click();
-  await expect(page.getByRole("dialog", { name: "총괄 호출" })).toContainText("생각하는 정도낮음");
-  await page.request.patch("/api/settings", { data: { efforts: {} } });
+    .toEqual({ [QWEN]: "xhigh", "demo:team": "low" });
+  await page.request.patch("/api/settings", { data: { default_model: "demo:team", efforts: {} } });
 });
 
 test("구조: 칸을 누르면 설명이 바뀐다", async ({ page }) => {

@@ -51,8 +51,11 @@ async def run_agent(
     `show`는 쓰는 동안의 글자를 화면에 어떻게 보일지다. `draft`는 만들어지는 중인 계획(JSON)이라는 뜻이다.
     `callbacks`는 그래프 밖에서 부를 때(평가의 채점)만 준다. 노드 안에서는 바깥 그래프의 추적이 저절로 이어진다.
     """
-    spec = context.light_model if light else agent.model or context.model
-    model = context.services.models.get(spec, agent.effort or context.effort(spec), light=light)
+    if light:
+        model = context.services.models.get(context.light_model, context.light_effort, light=True)
+    else:
+        spec = agent.model or context.model
+        model = context.services.models.get(spec, agent.effort or context.effort(spec))
     names = agent.tools if tools is None else tools
     graph = create_agent(
         model,

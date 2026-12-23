@@ -159,7 +159,7 @@ export function OptionBar({ value, onChange }: { value: RunOptions; onChange: (o
             onClick={() =>
               save.mutate({
                 default_model: model.id,
-                efforts: value.effort ? withEffort(efforts, model, value.effort) : efforts,
+                efforts: value.effort ? withEffort(efforts, model.id, value.effort) : efforts,
                 options,
               })
             }

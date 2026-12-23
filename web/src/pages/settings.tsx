@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, Bell, Check, ChevronRight, Copy, ExternalLink, Plus, RefreshCw, X } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ComponentProps, type ReactNode, useState } from "react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/cn";
@@ -8,7 +8,7 @@ import { modelName, money } from "@/lib/format";
 import { useModels, useSaved, useSettings, useTitle } from "@/lib/hooks";
 import { applyTheme, savedTheme, type Theme } from "@/lib/theme";
 import type { Provider, Settings } from "@/lib/types";
-import { EffortSelect, modelOf, priceText } from "@/parts/model";
+import { EffortSelect, levelsOf, modelOf, priceText, withEffort } from "@/parts/model";
 import { APPROVALS, OptionFields } from "@/parts/options";
 import { Button, IconButton } from "@/ui/button";
 import { Badge, Card, Loading, Page, PageHeader, Problem } from "@/ui/display";
@@ -101,7 +101,7 @@ const Row = ({ label, hint, children }: { label: string; hint?: ReactNode; child
   </div>
 );
 
-/** 제공자를 펼치면 그 모델들이 보인다. 생각하는 정도는 모델마다 고를 수 있는 단계가 달라서 하나씩 정한다. */
+/** 제공자를 펼치면 그 모델들이 보인다. 고를 수 있는 단계가 모델마다 달라서 평소 생각할 정도를 하나씩 정한다. */
 function Providers({ efforts, onSave }: { efforts: Settings["efforts"]; onSave: (values: Values) => void }) {
   const queries = useQueryClient();
   const { data: providers, error } = useModels();
@@ -112,7 +112,7 @@ function Providers({ efforts, onSave }: { efforts: Settings["efforts"]; onSave: 
   return (
     <Section
       title="모델 연결"
-      hint="API 키는 이 PC의 .env 파일에 적습니다. 화면이나 DB에는 저장하지 않습니다. 펼치면 모델마다 생각하는 정도를 정할 수 있습니다."
+      hint="API 키는 이 PC의 .env 파일에 적습니다. 화면이나 DB에는 저장하지 않습니다. 펼치면 모델마다 평소 생각하는 정도를 정할 수 있습니다."
       action={
         <Button size="sm" icon={<RefreshCw />} busy={again.isPending} onClick={() => again.mutate()}>
           다시 확인
@@ -141,8 +141,9 @@ function Providers({ efforts, onSave }: { efforts: Settings["efforts"]; onSave: 
                         label={`${modelName(m.id)} 생각하는 정도`}
                         className="w-36 shrink-0"
                         model={m}
-                        efforts={efforts}
-                        onChange={(next) => onSave({ efforts: next })}
+                        value={efforts[m.id]}
+                        usual={m.effort}
+                        onChange={(effort) => onSave({ efforts: withEffort(efforts, m.id, effort) })}
                       />
                     )}
                   </li>
@@ -192,6 +193,22 @@ function modelChoices(providers: Provider[], chosen: string[]): Choice<string>[]
   return choices;
 }
 
+/** 모델의 쓰임새 하나. 모델과 그 모델이 생각할 정도를 두 칸에 나란히, 좁은 화면에서는 위아래로 놓는다. */
+const Role = ({ label, hint, children }: { label: string; hint: string; children: ReactNode }) => (
+  <div>
+    <p className="font-medium text-sm">{label}</p>
+    <p className="text-ink-3 text-xs">{hint}</p>
+    <div className="mt-2 grid gap-2 sm:grid-cols-2">{children}</div>
+  </div>
+);
+
+const Think = ({ className, ...rest }: ComponentProps<typeof EffortSelect>) =>
+  rest.model.efforts.length > 0 ? (
+    <EffortSelect prefix="생각하는 정도" className={className} {...rest} />
+  ) : (
+    <p className={cn("self-center text-ink-3 text-xs", className)}>생각하는 정도를 고를 수 없는 모델</p>
+  );
+
 function Models({
   settings,
   providers,
@@ -201,8 +218,8 @@ function Models({
   providers: Provider[];
   onSave: (values: Values) => void;
 }) {
-  const { default_model, light_model, fallback_models, efforts } = settings;
-  const model = modelOf(default_model, providers);
+  const { default_model, light_model, light_effort, fallback_models, fallback_efforts, efforts } = settings;
+  const [main, light] = [modelOf(default_model, providers), modelOf(light_model, providers)];
   const choices = modelChoices(providers, [default_model, light_model, ...fallback_models]);
   const rest = choices.filter((c) => !fallback_models.includes(c.value));
   const move = (from: number, to: number) => {
@@ -210,76 +227,96 @@ function Models({
     next.splice(to, 0, ...next.splice(from, 1));
     onSave({ fallback_models: next });
   };
+  const drop = (spec: string) =>
+    onSave({
+      fallback_models: fallback_models.filter((s) => s !== spec),
+      fallback_efforts: withEffort(fallback_efforts, spec, ""),
+    });
   return (
-    <Section title="모델">
-      <Card className="space-y-1.5 p-5">
-        <Row label="기본 모델" hint="계획, 실행, 보고에 씁니다">
+    <Section title="모델" hint="생각하는 정도를 높일수록 꼼꼼하고 느립니다. 고를 수 있는 정도는 모델마다 다릅니다.">
+      <Card className="space-y-6 p-5">
+        <Role label="기본 모델" hint="계획, 실행, 보고에 씁니다">
           <Select
             label="기본 모델"
-            className="w-60"
             value={default_model}
             onChange={(value) => onSave({ default_model: value })}
             choices={choices}
           />
-        </Row>
-        {model.efforts.length > 0 && (
-          <Row label="생각하는 정도" hint="높일수록 꼼꼼하고 느립니다. 다른 모델은 위의 ‘모델 연결’에서 펼쳐 정합니다">
-            <EffortSelect
-              label="생각하는 정도"
-              className="w-60"
-              model={model}
-              efforts={efforts}
-              onChange={(next) => onSave({ efforts: next })}
-            />
-          </Row>
-        )}
-        <Row
+          <Think
+            label="기본 모델이 생각하는 정도"
+            model={main}
+            value={efforts[main.id]}
+            usual={main.effort}
+            onChange={(effort) => onSave({ efforts: withEffort(efforts, main.id, effort) })}
+          />
+        </Role>
+        <Role
           label="가벼운 모델"
-          hint="단계의 결과 확인, 긴 대화 줄이기, 평가 채점을 조금만 생각하고 합니다. 다른 회사 모델로 하는 작업에는 그 회사의 가벼운 모델을 씁니다"
+          hint="결과 확인, 긴 대화 줄이기, 평가 채점에 씁니다. 다른 회사 모델로 하는 작업에는 그 회사의 가벼운 모델을 같은 정도로 씁니다"
         >
           <Select
             label="가벼운 모델"
-            className="w-60"
             value={light_model}
-            onChange={(value) => onSave({ light_model: value })}
+            onChange={(value) => {
+              const kept = levelsOf(modelOf(value, providers)).some((e) => e.value === light_effort);
+              onSave({ light_model: value, light_effort: kept ? light_effort : "" });
+            }}
             choices={choices}
           />
-        </Row>
-        <Row
+          <Think
+            label="가벼운 모델이 생각하는 정도"
+            model={light}
+            value={light_effort}
+            usual={light.light_effort}
+            onChange={(effort) => onSave({ light_effort: effort })}
+          />
+        </Role>
+        <Role
           label="대신 쓸 모델"
           hint="고른 모델이 답하지 않으면 위에서부터 차례로 넘어갑니다. 로컬 모델로 하던 작업은 다른 로컬 모델로만 넘어갑니다"
         >
+          {fallback_models.length > 0 && (
+            <ol className="divide-y divide-line rounded-lg border border-line sm:col-span-2">
+              {fallback_models.map((spec, i) => {
+                const model = modelOf(spec, providers);
+                return (
+                  <li key={spec} className="flex flex-wrap items-center gap-1 py-1.5 pr-1.5 pl-3.5 text-sm">
+                    <span className="tabular mr-2 text-ink-3 text-xs">{i + 1}</span>
+                    <span className="min-w-0 flex-1 truncate">{modelName(spec)}</span>
+                    <Think
+                      label={`${modelName(spec)} 대신 쓸 때 생각하는 정도`}
+                      className="w-56 max-sm:order-last max-sm:w-full"
+                      model={model}
+                      value={fallback_efforts[spec]}
+                      usual={efforts[spec] || model.effort}
+                      onChange={(effort) => onSave({ fallback_efforts: withEffort(fallback_efforts, spec, effort) })}
+                    />
+                    <IconButton size="sm" label="위로" disabled={i === 0} onClick={() => move(i, i - 1)}>
+                      <ArrowUp />
+                    </IconButton>
+                    <IconButton
+                      size="sm"
+                      label="아래로"
+                      disabled={i === fallback_models.length - 1}
+                      onClick={() => move(i, i + 1)}
+                    >
+                      <ArrowDown />
+                    </IconButton>
+                    <IconButton size="sm" label="빼기" onClick={() => drop(spec)}>
+                      <X />
+                    </IconButton>
+                  </li>
+                );
+              })}
+            </ol>
+          )}
           <Select
             label="대신 쓸 모델 더하기"
-            className="w-60"
             value=""
             onChange={(value) => value && onSave({ fallback_models: [...fallback_models, value] })}
             choices={[{ value: "", label: "더하기", disabled: true }, ...rest]}
           />
-        </Row>
-        {fallback_models.length > 0 && (
-          <ol className="!mt-3 divide-y divide-line rounded-lg border border-line">
-            {fallback_models.map((spec, i) => (
-              <li key={spec} className="flex items-center gap-1 py-1 pr-1.5 pl-3.5 text-sm">
-                <span className="tabular mr-2 text-ink-3 text-xs">{i + 1}</span>
-                <span className="min-w-0 flex-1 truncate">{modelName(spec)}</span>
-                <IconButton size="sm" label="위로" disabled={i === 0} onClick={() => move(i, i - 1)}>
-                  <ArrowUp />
-                </IconButton>
-                <IconButton size="sm" label="아래로" disabled={i === fallback_models.length - 1} onClick={() => move(i, i + 1)}>
-                  <ArrowDown />
-                </IconButton>
-                <IconButton
-                  size="sm"
-                  label="빼기"
-                  onClick={() => onSave({ fallback_models: fallback_models.filter((s) => s !== spec) })}
-                >
-                  <X />
-                </IconButton>
-              </li>
-            ))}
-          </ol>
-        )}
+        </Role>
       </Card>
     </Section>
   );
