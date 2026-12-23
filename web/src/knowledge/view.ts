@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { api } from "@/lib/api";
 import type { KnowledgeDocument } from "@/lib/types";
-import type { Tab } from "./urls";
+import { tabNamed } from "./urls";
 
 /** 지금 보고 있는 것. 모두 주소에 있어서 뒤로 가기와 새로 고침이 되고, 답에 적힌 링크로도 열린다. */
 export function useView() {
@@ -13,7 +13,7 @@ export function useView() {
   const over = (values: Record<string, string>) =>
     setParams({ ...Object.fromEntries(params), ...values }, { state: { over: true } });
   return {
-    tab: params.get("tab") as Tab | null,
+    tab: tabNamed(params.get("tab")),
     page: params.get("page"),
     ask: params.get("ask"),
     document: params.get("doc"),

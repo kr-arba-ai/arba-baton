@@ -36,7 +36,8 @@ async function fill(page: Page, ...files: { name: string; text: string }[]) {
 }
 
 test("문서를 넣고, 찾아보고, 지운다", async ({ page }) => {
-  await page.goto("/knowledge");
+  await page.goto("/knowledge?tab=nothing"); // 주소의 탭 이름이 틀려도 알아서 고른다
+  await expect(page.getByRole("radio", { name: "문서" })).toBeChecked();
   await expect(page.getByText("등록한 문서가 없습니다")).toBeVisible();
   await page.getByRole("button", { name: "직접 적기" }).click();
   const writer = page.getByRole("dialog", { name: "문서 적기" });

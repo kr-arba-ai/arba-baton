@@ -31,7 +31,7 @@ export function Component() {
   );
 }
 
-function Home({ chosen }: { chosen: Tab | null }) {
+function Home({ chosen }: { chosen?: Tab }) {
   useTitle("지식 · 바톤");
   const navigate = useNavigate();
   const { data: wiki, isPending } = useWiki();
