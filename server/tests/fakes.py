@@ -171,6 +171,11 @@ class FakeKnowledge:
         return []
 
 
+class FakeWiki:
+    async def index(self, limit: int, near: str = "") -> list[dict[str, Any]]:
+        return []
+
+
 def make_context(
     script: Script,
     folder: Path,
@@ -188,7 +193,9 @@ def make_context(
         vault=Vault(enabled=options.get("privacy", True)),
         meter=Meter(options.get("budget_usd")),
         gate=Gate(),
-        services=Services(models=FakeModels(script, backup), approvals=approvals or FakeApprovals(), knowledge=FakeKnowledge(), mcp=None),  # type: ignore[arg-type]
+        services=Services(
+            models=FakeModels(script, backup), approvals=approvals or FakeApprovals(), knowledge=FakeKnowledge(), wiki=FakeWiki(), mcp=None
+        ),  # type: ignore[arg-type]
         model="demo:fake",
         light_model="demo:fake",
         fallback_models=("demo:backup",) if backup else (),

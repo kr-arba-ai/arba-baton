@@ -5,9 +5,18 @@ from __future__ import annotations
 from fastapi import APIRouter
 from fastapi.routing import APIRoute
 
-from baton.api import agents, approvals, evals, knowledge, mcp, runs, system
+from baton.api import agents, approvals, evals, knowledge, mcp, runs, system, wiki
 
-routers: list[APIRouter] = [runs.router, approvals.router, knowledge.router, agents.router, mcp.router, evals.router, system.router]
+routers: list[APIRouter] = [
+    runs.router,
+    approvals.router,
+    knowledge.router,
+    wiki.router,
+    agents.router,
+    mcp.router,
+    evals.router,
+    system.router,
+]
 
 for _router in routers:
     for _route in _router.routes:

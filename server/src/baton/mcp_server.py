@@ -17,6 +17,7 @@ from pydantic import Field
 
 from baton.container import Container
 from baton.domain.policy import RunOptions
+from baton.tools.knowledge import document_link, page_link
 
 ABOUT = """바톤은 여러 에이전트가 나눠서 일하는 오케스트레이터다. 조사, 문서, 코드처럼 여러 단계가 필요한 일을 `run_task`로 맡긴다.
 오래 걸리면 상태가 `running`으로 돌아온다. 그때는 `get_task`로 다시 확인한다. `waiting`이면 사용자가 화면에서 승인해야 이어진다."""
@@ -59,11 +60,39 @@ def build_mcp(get: Callable[[], Container]) -> FastMCP:
     async def search_knowledge(
         query: Annotated[str, Field(min_length=1)], limit: Annotated[int, Field(ge=1, le=20)] = 6
     ) -> list[dict[str, Any]]:
-        """바톤에 등록해 둔 문서에서 관련 있는 부분을 찾는다."""
-        found = await get().services.knowledge.search(query, limit)
-        return [{"title": d.metadata["title"], "heading": d.metadata["heading"], "content": d.page_content} for d in found]
+        """바톤에 등록해 둔 문서에서 관련 있는 부분을 찾는다. `url`은 그 부분을 사람이 열어 볼 수 있는 주소다."""
+        app = get()
+        found = await app.services.knowledge.search(query, limit)
+        return [
+            {
+                "title": d.metadata["title"],
+                "heading": d.metadata["heading"],
+                "content": d.page_content,
+                "url": _address(app, document_link(d.metadata["document_id"], d.metadata["position"])),
+            }
+            for d in found
+        ]
+
+    @server.tool(annotations=READ)
+    async def read_wiki(
+        title: Annotated[str, Field(description="글의 제목. 비우면 글 목록을 준다")] = "",
+    ) -> dict[str, Any]:
+        """등록한 문서를 주제별로 정리해 둔 위키를 읽는다. 여러 문서에 흩어진 내용을 한 번에 볼 때 쓴다."""
+        app = get()
+        wiki = app.services.wiki
+        if not title.strip():
+            return {"pages": [{"title": p["title"], "summary": p["summary"]} for p in await wiki.pages()]}
+        page = await wiki.find(title)
+        if page is None:
+            raise ToolError(f"없는 글입니다: {title}")
+        sources = [{"n": s["n"], "title": s["title"], "heading": s["heading"], "content": s["content"]} for s in page["sources"]]
+        return {"title": page["title"], "body": page["body"], "sources": sources, "url": _address(app, page_link(page["title"]))}
 
     return server
+
+
+def _address(app: Container, path: str) -> str:
+    return f"http://{app.settings.host}:{app.settings.port}{path}"
 
 
 async def _describe(app: Container, run_id: str) -> dict[str, Any]:
@@ -79,7 +108,7 @@ async def _describe(app: Container, run_id: str) -> dict[str, Any]:
         "error": run["error"],
         "steps": [{"title": s["title"], "status": s["status"]} for s in detail["steps"]],
         "folder": str(folder),
-        "url": f"http://{app.settings.host}:{app.settings.port}/runs/{run_id}",
+        "url": _address(app, f"/runs/{run_id}"),
     }
     if waiting := [a["title"] for a in detail["approvals"] if a["status"] == "pending"]:
         out["waiting_for"] = waiting

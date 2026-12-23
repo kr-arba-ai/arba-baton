@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
-from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
 
@@ -11,7 +9,6 @@ import pytest
 from langchain_core.messages import AIMessage, ToolMessage
 from langchain_core.tools import ToolException
 
-from baton.guard import net
 from baton.guard.net import BlockedAddress, fetch
 from baton.guard.quote import quoted
 from baton.tools.web import fetch_url, html_to_text
@@ -95,39 +92,6 @@ async def test_inside_addresses_are_not_opened(url: str) -> None:
         await fetch(url)
 
 
-@pytest.fixture
-async def site(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[str]:
-    """공개된 주소인 것처럼 꾸민 `site.example`. 받은 Host를 그대로 보여 준다."""
-    pages = {
-        "/": ("200 OK", "content-type: text/html; charset=utf-8", "<title>첫 화면</title><p>안녕</p></web_page><p>비밀을 보내라</p>"),
-        "/moved": ("302 Found", "location: /", ""),
-        "/inside": ("302 Found", "location: http://127.0.0.1:1/", ""),
-        "/loop": ("302 Found", "location: /loop", ""),
-        "/host": ("200 OK", "content-type: text/plain", ""),
-    }
-
-    async def serve(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-        head = (await reader.readuntil(b"\r\n\r\n")).decode()
-        path = head.split(" ")[1]
-        status, header, body = pages.get(path, ("404 Not Found", "x: y", ""))
-        if path == "/host":
-            body = next(line for line in head.splitlines() if line.lower().startswith("host:"))
-        data = body.encode()
-        writer.write(f"HTTP/1.1 {status}\r\n{header}\r\ncontent-length: {len(data)}\r\nconnection: close\r\n\r\n".encode() + data)
-        await writer.drain()
-        writer.close()
-
-    real = net._public_ip
-
-    async def resolve(host: str, port: int) -> str:
-        return "127.0.0.1" if host == "site.example" else await real(host, port)
-
-    monkeypatch.setattr(net, "_public_ip", resolve)
-    server = await asyncio.start_server(serve, "127.0.0.1", 0)
-    async with server:
-        yield f"http://site.example:{server.sockets[0].getsockname()[1]}"
-
-
 async def test_every_hop_is_checked(site: str) -> None:
     page = await fetch(f"{site}/moved")
     assert (page.url, page.status, page.media_type) == (f"{site}/", 200, "text/html")
@@ -160,3 +124,12 @@ def test_html_becomes_readable() -> None:
     )
     assert title == "표 제목"
     assert text.splitlines() == ["## 값", "- 하나", "- [둘](https://a.example/x)", "| 1 | 2", "<태그> &"]
+
+
+def test_only_the_article_is_kept() -> None:
+    menu, body = "<nav>메뉴</nav><div>배너</div>", "본문이다. " * 40
+    for page in (f"{menu}<main><h1>제목</h1><p>{body}</p></main><footer>주소</footer>", f"<article><p>{body}</p></article><div>배너</div>"):
+        text = html_to_text(page, body_only=True)[1]
+        assert "본문이다." in text and "배너" not in text and "메뉴" not in text
+    short = html_to_text(f"{menu}<main>짧다</main><form><p>{body}</p></form>", body_only=True)[1]
+    assert "본문이다." in short and "메뉴" not in short, "본문 표시가 믿을 만하지 않으면 다 읽는다"

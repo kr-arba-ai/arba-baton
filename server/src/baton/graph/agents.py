@@ -28,7 +28,7 @@ TOOLS: dict[str, list[BaseTool]] = {
     "write": [files.write_file, files.edit_file],
     "command": [command.run_command],
     "web": [web.fetch_url],
-    "knowledge": [knowledge.search_knowledge],
+    "knowledge": [knowledge.search_knowledge, knowledge.read_wiki],
     "ask": [people.ask_user],
     "memory": [people.remember],
 }

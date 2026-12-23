@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import Any
 
 from baton.domain.roles import Agent
+from baton.domain.wiki import KINDS, PagePlan
 from baton.graph.state import Step, StepInput
+from baton.guard.quote import quoted
 
 COMMON = """공통 규칙
 - 사용자가 쓴 언어로 답한다. 과장이나 군더더기 없이 쓴다.
@@ -139,3 +141,111 @@ REPORT = """위 결과를 바탕으로 사용자에게 할 최종 답을 써라.
 
 def draft_json(draft: dict[str, Any]) -> str:
     return json.dumps(draft, ensure_ascii=False)
+
+
+# 지식 -------------------------------------------------------
+
+KIND_GUIDE = {
+    "summary": "이 문서가 무엇이고 어떤 때 보는지, 꼭 알아야 할 것이 무엇인지 짧게 소개한다. 자세한 것은 다른 글로 잇는다",
+    "concept": "뜻을 먼저 밝히고, 왜 필요하고 어떻게 쓰이는지 적는다",
+    "entity": "무엇인지 먼저 밝히고, 하는 일과 특징, 다른 것과의 관계를 적는다",
+    "howto": "언제 하는 일인지 먼저 밝히고, 순서대로 번호를 매겨 적는다. 조건과 주의할 점을 빠뜨리지 않는다",
+}
+
+
+def _passage(n: int, row: Mapping[str, Any]) -> str:
+    return quoted("passage", row["content"], n=str(n), section=row["heading"])
+
+
+def _rules(rules: str) -> str:
+    return f"<rules>\n사용자가 정한 위키 규칙이다. 꼭 지킨다.\n{rules.strip()}\n</rules>" if rules.strip() else ""
+
+
+def wiki_plan(document: Mapping[str, Any], index: Sequence[Mapping[str, Any]], *, rules: str, summary: str, limit: int) -> str:
+    """문서 한 부분을 읽고 어떤 글을 쓸지 정하게 한다."""
+    where = f' part="{document["part"] + 1}/{document["parts"]}"' if document["parts"] > 1 else ""
+    passages = "\n".join(_passage(n, p) for n, p in enumerate(document["passages"], 1))
+    pages = "\n".join(f"- {p['title']} ({KINDS[p['kind']]}): {p['summary']}" for p in index)
+    return "\n\n".join(
+        filter(
+            None,
+            [
+                f"<document{where}>\n문서 이름: {document['title']}\n{passages}\n</document>",
+                f"<wiki>\n{pages or '(아직 글이 없다)'}\n</wiki>",
+                _rules(rules),
+                f"""위 문서를 읽고, 위키에 새로 쓰거나 고칠 글을 정하라.
+
+- 나중에 따로 찾아볼 만한 주제 하나가 글 하나다. 문서의 차례를 그대로 옮기지 말고 주제로 묶는다.
+- <wiki>에 이미 있는 주제면 새로 만들지 말고 그 제목을 그대로 적는다. 이 문서의 내용이 그 글에 더해진다.
+- `summary`는 이 문서 전체를 소개하는 글 하나만 둔다. 제목은 `{summary}`다.
+- 모두 {limit}개를 넘기지 않는다. 짧은 문서는 요약과 글 하나면 된다.
+- 제목은 찾는 사람이 떠올릴 짧은 이름으로 짓는다. 문서 이름을 붙이지 않는다.
+- `passages`에는 그 글의 근거가 되는 조각의 번호를 빠짐없이 적는다. 한 조각이 여러 글의 근거여도 된다.""",
+            ],
+        )
+    )
+
+
+def wiki_page(
+    page: PagePlan,
+    now: Mapping[str, Any] | None,
+    passages: Mapping[int, Mapping[str, Any]],
+    *,
+    gone: Collection[int],
+    links: Sequence[str],
+    rules: str,
+) -> str:
+    """글 하나를 쓰거나 고치게 한다. `now`는 지금 실려 있는 글이다."""
+    named = [quoted("passage", p["content"], n=str(n), document=p["title"], section=p["heading"]) for n, p in passages.items()]
+    ways = [
+        f"- {KIND_GUIDE[page.kind]}.",
+        "- 첫 문단만 읽어도 무엇인지 알 수 있게 쓴다. 길어지면 `##` 소제목으로 나눈다. 글의 제목은 다시 적지 않는다.",
+        "- 사실을 적은 문장마다 근거 번호를 붙인다. 조각에 없는 말은 쓰지 않는다.",
+        "- <titles>에 있는 글에서 자세히 다루는 것이 나오면 `[[제목]]`으로 잇는다. 목록에 없는 제목으로는 잇지 않는다.",
+        "- 자료끼리 말이 다르면 `> **어긋남** 무엇이 어떻게 다른지 [2][5]`처럼 따로 적어 둘 다 남긴다.",
+    ]
+    if now:
+        ways += [
+            "- <page>는 지금 실려 있는 글이다. 새 조각의 내용을 더해 글 전체를 다시 적는다.",
+            "- 지금 글에 있는 내용과 근거 번호는 지우지 않는다. 번호도 그대로 둔다. 새 조각에 달라진 것이 없으면 그대로 적는다.",
+        ]
+    if gone:
+        numbers = ", ".join(f"[{n}]" for n in gone)
+        ways.append(f"- {numbers}은 지워진 문서에서 온 근거다. 새 조각과 다르면 새 조각을 따르고, 옛 내용과 번호는 뺀다.")
+    return "\n\n".join(
+        filter(
+            None,
+            [
+                quoted("page", now["body"], title=now["title"], summary=now["summary"]) if now else "",
+                "<passages>\n" + "\n".join(named) + "\n</passages>",
+                "<titles>\n" + "\n".join(f"- {t}" for t in links) + "\n</titles>" if links else "",
+                _rules(rules),
+                f"위키에 실을 글을 써라.\n\n제목: {page.title} ({KINDS[page.kind]})\n담을 내용: {page.about}\n\n" + "\n".join(ways),
+            ],
+        )
+    )
+
+
+def wiki_fix(problems: Sequence[str]) -> str:
+    return "확인했더니 고칠 점이 있다. 고쳐서 글 전체를 다시 적어라.\n" + "\n".join(f"- {p}" for p in problems)
+
+
+def ask(question: str, found: str, background: str) -> str:
+    """등록한 문서에 대한 질문. `found`는 코드가 먼저 찾아 둔 조각과 위키 글이다."""
+    return f"""<background>
+{background}
+</background>
+
+<found>
+{found or "(가까운 내용을 찾지 못했다)"}
+</found>
+
+위에서 찾은 내용을 근거로 아래 질문에 답하라.
+
+- 답부터 짧게 쓰고, 필요한 만큼만 설명을 잇는다. 사실마다 조각의 번호를 붙인다. <wiki>에 달린 번호도 조각의 번호다.
+- 모자라면 `search_knowledge`로 다른 낱말을 써서 더 찾는다. 여러 가지를 물었으면 하나씩 나눠 찾는다.
+- 찾아도 없으면 등록한 문서에 없다고 말하고, 어떤 문서를 등록하면 답할 수 있는지 알려 준다. 짐작으로 답하지 않는다.
+
+<question>
+{question}
+</question>"""

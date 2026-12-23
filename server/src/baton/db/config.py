@@ -27,6 +27,10 @@ class Config:
             "efforts": {},  # 모델마다 정해 둔, 평소 생각할 정도
             "options": {},  # 입력창의 기본 선택
             "prices": {},  # 직접 적은 단가
+            "knowledge_model": "",  # 지식에 답하고 위키를 정리할 모델. 비어 있으면 기본 모델
+            "knowledge_effort": "",  # 그 모델이 생각할 정도. 비어 있으면 `efforts`대로
+            "wiki_auto": False,  # 문서를 등록하면 바로 위키에 반영할지. 모델 사용량이 드는 일이라 처음에는 꺼 둔다
+            "wiki_rules": "",  # 위키 글을 어떻게 쓸지 사용자가 정한 것
         }
         return base | {k: v for k, v in saved.items() if k in base}
 

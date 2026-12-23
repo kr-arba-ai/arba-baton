@@ -11,7 +11,7 @@ import logging
 import secrets
 import shutil
 import time
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
@@ -94,7 +94,9 @@ class RunManager:
         config: Config,
         services: Services,
         graph: Graph,
+        others: Mapping[str, Any] | None = None,
     ):
+        """`others`는 팀이 하는 일과 흐름이 다른 작업의 그래프다. 작업의 출처(`source`)로 고른다."""
         self.settings, self.db, self.bus, self.runs, self.config, self.services, self.graph = (
             settings,
             db,
@@ -104,8 +106,11 @@ class RunManager:
             services,
             graph,
         )
+        self._others = others or {}
         self._active: dict[str, Active] = {}
         self._slots = asyncio.Semaphore(settings.max_runs)
+        # 물음에는 다른 작업이 밀려 있어도 바로 답한다. 위키는 앞의 글을 보고 다음 글을 쓰므로 한 번에 하나만 정리한다
+        self._lanes = {"ask": asyncio.Semaphore(settings.max_runs), "wiki": asyncio.Semaphore(1)}
 
     # 사용자가 하는 일 ------------------------------------------
 
@@ -140,7 +145,7 @@ class RunManager:
         run = await self._idle(run_id)
         if run["status"] not in ("paused", "failed", "cancelled"):
             raise Busy("이어서 할 일이 없습니다")
-        state = await self.graph.aget_state(_thread(run_id))
+        state = await self._graph(run).aget_state(_thread(run_id))
         steps = this_turn(state.values).values() if state.values.get("turn") == run["turn"] else ()
         if steps and all(s["status"] in ("failed", "skipped") for s in steps):
             await self._reopen(run_id, state)
@@ -149,8 +154,8 @@ class RunManager:
 
     async def retry(self, run_id: str) -> None:
         """실패했거나 건너뛴 단계만 다시 한다. 끝난 단계의 결과는 그대로 쓴다."""
-        await self._idle(run_id)
-        await self._reopen(run_id, await self.graph.aget_state(_thread(run_id)))
+        run = await self._idle(run_id)
+        await self._reopen(run_id, await self._graph(run).aget_state(_thread(run_id)))
         await self._launch(run_id)
 
     async def cancel(self, run_id: str) -> None:
@@ -193,6 +198,8 @@ class RunManager:
         작업 폴더는 지금 모습을 복사한다. 체크포인트에는 파일이 들어 있지 않다.
         """
         run = await self._run(run_id)
+        if run["source"] in self._others:
+            raise Busy("팀이 한 작업만 갈라 낼 수 있습니다")
         snapshot = await self.graph.aget_state(_thread(run_id, checkpoint_id))
         if not snapshot.values.get("phase"):
             raise NotFound("그 시점에서는 이어 갈 수 없습니다")
@@ -252,7 +259,9 @@ class RunManager:
 
     async def checkpoints(self, run_id: str) -> list[dict[str, Any]]:
         """갈라 낼 수 있는 지점들. 최근 것이 앞에 온다."""
-        found = []
+        found: list[dict[str, Any]] = []
+        if (await self._run(run_id))["source"] in self._others:
+            return found
         async for snapshot in self.graph.aget_state_history(_thread(run_id)):
             values = snapshot.values
             if not snapshot.next or not values.get("phase") or snapshot.next == ("__start__",):
@@ -303,19 +312,21 @@ class RunManager:
     # 실행 ----------------------------------------------------
 
     async def _launch(self, run_id: str) -> None:
-        recorder = await self._recorder(await self._run(run_id))
+        run = await self._run(run_id)
+        recorder = await self._recorder(run)
         if run_id in self._active:
             raise Busy("이미 돌고 있습니다")
         active = self._active[run_id] = Active(recorder)
-        active.task = asyncio.create_task(self._drive(run_id, active), name=f"run-{run_id}")
+        lane = self._lanes.get(run["source"], self._slots)
+        active.task = asyncio.create_task(self._drive(run_id, active, lane), name=f"run-{run_id}")
 
-    async def _drive(self, run_id: str, active: Active) -> None:
+    async def _drive(self, run_id: str, active: Active, lane: asyncio.Semaphore) -> None:
         """작업 하나를 끝나거나 멈출 때까지 돌리고, 어떻게 됐는지 남긴다."""
         record = active.recorder
         try:
-            if self._slots.locked():
+            if lane.locked():
                 await record.add("run.status", status="queued")
-            async with self._slots:
+            async with lane:
                 await record.add("run.status", status="running")
                 while not await self._run_graph(run_id, active):
                     if active.intent == "pause":
@@ -342,6 +353,7 @@ class RunManager:
     async def _run_graph(self, run_id: str, active: Active) -> bool:
         """그래프를 끝까지 돌린다. 승인을 기다리며 멈췄으면 False."""
         run = await self._run(run_id)
+        graph = self._graph(run)
         context, callbacks = await self.context(run, active)
         config: RunnableConfig = {
             **_thread(run_id),
@@ -353,7 +365,7 @@ class RunManager:
         while True:
             active.nudged = False
             nodes: dict[str, tuple[str | None, float]] = {}
-            async for part in self.graph.astream(
+            async for part in graph.astream(
                 await self._input(run),
                 config,
                 context=context,
@@ -364,7 +376,7 @@ class RunManager:
                 control=active.control,
             ):
                 await self._note(active.recorder, part, nodes)
-            waiting = [i.value["approval_id"] for i in (await self.graph.aget_state(config)).interrupts]
+            waiting = [i.value["approval_id"] for i in (await graph.aget_state(config)).interrupts]
             if not waiting:
                 return True
             if active.intent != "run" or not await self.services.approvals.decided(waiting):
@@ -372,7 +384,7 @@ class RunManager:
 
     async def _input(self, run: dict[str, Any]) -> State | Command[Any] | None:
         """새 요청이면 그 내용, 승인을 받았으면 깨우는 신호, 아니면 None(멈춘 곳부터 이어서)."""
-        state = await self.graph.aget_state(_thread(run["id"]))
+        state = await self._graph(run).aget_state(_thread(run["id"]))
         n = run["turn"]
         if state.values.get("turn") != n:
             turn = await self.runs.turn(run["id"], n)
@@ -425,10 +437,14 @@ class RunManager:
             fallback_models=models.backups(model, values["fallback_models"]),
             fallback_efforts=values["fallback_efforts"],
             efforts=values["efforts"],
+            wiki_rules=values["wiki_rules"],
         )
         return context, [Tracer(self.db, active.recorder, context.meter, values["prices"])]
 
     # 도우미 ---------------------------------------------------
+
+    def _graph(self, run: Mapping[str, Any]) -> Any:
+        return self._others.get(run["source"], self.graph)
 
     async def _run(self, run_id: str) -> dict[str, Any]:
         run = await self.runs.get(run_id)

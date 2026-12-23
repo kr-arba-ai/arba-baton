@@ -36,6 +36,10 @@ class SettingsBody(BaseModel):
     efforts: dict[str, Level] | None = Field(None, description="모델마다 평소 생각할 정도. 적지 않은 모델은 그 모델의 기본대로")
     options: RunOptions | None = None
     prices: dict[str, PriceBody] | None = None
+    knowledge_model: str | None = Field(None, description="지식에 답하고 위키를 정리할 모델. 빈 글이면 기본 모델")
+    knowledge_effort: Effort | None = None
+    wiki_auto: bool | None = Field(None, description="문서를 등록하면 바로 위키에 반영한다")
+    wiki_rules: str | None = Field(None, max_length=4000, description="위키 글을 쓸 때 지킬 것")
 
 
 @router.get("/health")
@@ -58,7 +62,7 @@ async def get_settings(app: App) -> dict[str, Any]:
 async def save_settings(app: App, body: SettingsBody) -> None:
     """새 작업의 기본값을 바꾼다. 보낸 것만 바뀐다."""
     values = body.model_dump(exclude_none=True)
-    named = [values.get("default_model"), values.get("light_model")]
+    named = [values.get("default_model"), values.get("light_model"), values.get("knowledge_model")]
     for key in ("fallback_models", "fallback_efforts", "efforts"):
         named += values.get(key, [])
     for spec in filter(None, named):
@@ -110,7 +114,7 @@ async def usage(app: App, days: Annotated[int, Query(ge=1, le=365)] = 30) -> dic
         by("model", "cost_usd desc, calls desc"),
         by("role", "cost_usd desc, calls desc"),
         app.db.rows(
-            f"""select r.id, r.title, m.* from (select run_id, {columns} from model_calls where {since} group by run_id
+            f"""select r.id, r.title, r.source, m.* from (select run_id, {columns} from model_calls where {since} group by run_id
                  order by cost_usd desc, calls desc limit 10) m join runs r on r.id = m.run_id order by cost_usd desc""",
             (days,),
         ),

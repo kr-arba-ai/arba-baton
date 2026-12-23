@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Mapping
-from datetime import datetime
 from typing import Any
 
 from langchain_core.messages import AIMessage, HumanMessage
@@ -16,13 +15,12 @@ from baton.domain.plan import LeadReply, Review, StepSpec, arrange
 from baton.domain.roles import LEAD, REVIEWER, STAFF, Agent
 from baton.graph import prompts
 from baton.graph.agents import run_agent
+from baton.graph.brief import remembered, today
 from baton.graph.state import State, Step
 from baton.procs import programs
-from baton.tools.people import MEMORY
 
 MAX_TRIES = 3  # 실행할 수 없는 계획을 고쳐 보는 횟수
 MAX_ROUNDS = 2  # 전체 검토를 하는 횟수. 마지막 검토에서는 단계를 더하지 않는다
-WEEKDAYS = "월화수목금토일"
 
 
 class PlanFailed(RuntimeError):
@@ -55,14 +53,14 @@ def _pending(steps: list[StepSpec], turn: int) -> dict[str, Step]:
 async def prepare(state: State, runtime: Runtime[RunContext]) -> dict[str, Any]:
     """모든 에이전트가 함께 볼 배경을 모은다. 도구로 다시 찾지 않아도 되는 것만 짧게 넣는다."""
     context = runtime.context
-    now = datetime.now().astimezone()
-    parts = [f"오늘: {now:%Y-%m-%d} ({WEEKDAYS[now.weekday()]})", await asyncio.to_thread(programs)]
-    if runtime.store and (saved := await runtime.store.asearch(MEMORY, limit=40)):
-        parts.append("전에 기억해 둔 것:\n" + "\n".join(f"- {item.value['text']}" for item in saved))
+    parts = [today(), await asyncio.to_thread(programs), *await remembered(runtime.store)]
     if files := await asyncio.to_thread(context.workspace.files, ".", 80):
         parts.append("작업 폴더에 있는 파일:\n" + "\n".join(f"- {f.path}" for f in files))
-    if context.options.knowledge and (titles := await context.services.knowledge.titles(40)):
-        parts.append("등록된 문서(search_knowledge로 찾는다):\n" + "\n".join(f"- {t}" for t in titles))
+    if context.options.knowledge:
+        if titles := await context.services.knowledge.titles(40):
+            parts.append("등록된 문서(search_knowledge로 찾는다):\n" + "\n".join(f"- {t}" for t in titles))
+        if pages := await context.services.wiki.index(40, near=asked(state)):
+            parts.append("문서를 정리해 둔 위키 글(read_wiki로 읽는다):\n" + "\n".join(f"- {p['title']}: {p['summary']}" for p in pages))
     return {
         "brief": "\n\n".join(parts),
         "draft": {},

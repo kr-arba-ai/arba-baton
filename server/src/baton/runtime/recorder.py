@@ -22,7 +22,7 @@ from baton.runtime.bus import ALL, Bus
 
 # 모델이 쓴 글이 담긴 사건. 가린 표식을 원래 값으로 되돌려 보여 준다. 도구에 실제로 들어간 값(tool.*)은 있는 그대로 보여 준다.
 WRITTEN = {"message", "plan.ready", "step.finished", "check.failed", "review.finished", "report.ready"}
-BROADCAST = {"run.status", "approval.opened", "approval.decided", "report.ready"}  # 작업 목록과 승인 알림에 쓰는 사건
+BROADCAST = {"run.status", "approval.opened", "approval.decided", "report.ready", "wiki.saved"}  # 목록과 알림에 쓰는 사건
 FINAL = {"message", "tool.started", "plan.ready", "step.started", "step.finished", "report.ready"}  # 쓰던 글이 끝났다는 뜻인 사건
 ENDED = ("done", "failed", "cancelled")
 DRAFT_EVERY = 0.12  # 만들어지는 중인 계획을 화면에 보내는 간격(초)
@@ -171,8 +171,8 @@ class Recorder:
                 )
                 if row := await cur.fetchone():
                     await cur.execute(
-                        "update turns set report = %s, finished_at = now() where run_id = %s and n = %s",
-                        (data["report"], run_id, row["turn"]),
+                        "update turns set report = %s, sources = %s, finished_at = now() where run_id = %s and n = %s",
+                        (data["report"], js(data.get("sources", [])), run_id, row["turn"]),
                     )
 
     async def _add_steps(self, cur: AsyncCursor[DictRow], steps: list[dict[str, Any]], turn: int) -> None:

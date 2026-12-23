@@ -21,25 +21,20 @@ from langchain_core.retrievers import BaseRetriever
 from pydantic import ConfigDict
 
 from baton.db.pool import Db, clean
+from baton.knowledge.ranking import CHUNKS, by_words
 from baton.knowledge.text import Piece, split, terms
 from baton.workspace import to_text
 
 log = logging.getLogger(__name__)
 
-K1, B = 1.5, 0.75  # BM25의 흔한 기본값
 RRF = 60  # 두 순위를 합칠 때 1위의 힘을 누그러뜨리는 값
+EMBED_AT_ONCE = 64
 
-_BM25 = """
-with asked as (select distinct unnest(%(terms)s::text[]) as term),
-     total as (select count(*)::float8 as n, greatest(avg(token_count), 1)::float8 as mean from chunks),
-     hits as (select t.chunk_id, t.term, t.count::float8 as tf from chunk_terms t join asked using (term)),
-     seen as (select term, count(*)::float8 as df from hits group by term)
-select c.id,
-       sum(ln(1 + (total.n - seen.df + 0.5) / (seen.df + 0.5))
-           * hits.tf * (%(k1)s + 1)
-           / (hits.tf + %(k1)s * (1 - %(b)s + %(b)s * c.token_count / total.mean))) as score
-  from hits join seen using (term) join chunks c on c.id = hits.chunk_id cross join total
- group by c.id order by score desc, c.id limit %(limit)s
+# 문서를 새 판으로 바꿔도 그대로인 부분이 있다. 위키 글의 근거가 그 부분이면 새 문서로 이어 준다.
+_REJOIN = """
+update wiki_sources s set document_id = c.document_id, position = c.position
+  from chunks c join documents d on d.id = c.document_id
+ where s.document_id is null and d.title = s.title and c.content = s.content
 """
 
 
@@ -61,6 +56,27 @@ class Knowledge:
             "insert into documents (id, title, source, media_type, size, checksum) values (%s, %s, %s, %s, %s, %s)",
             (document_id, title, source, media_type, len(data), checksum),
         )
+        await self._read(document_id, title, data, media_type)
+        return document_id, True
+
+    async def add_link(self, url: str, title: str, text: str) -> tuple[str, str]:
+        """웹 페이지를 등록한다. 같은 주소를 다시 넣으면 그 문서를 새 내용으로 바꾼다. (문서 id, created나 updated나 same)."""
+        old = await self.db.row("select id, checksum from documents where source = %s order by created_at limit 1", (url,))
+        data = text.encode()
+        if old is None:
+            document_id, created = await self.add(title, data, "text/markdown", url)
+            return document_id, "created" if created else "same"
+        checksum = hashlib.sha256(data).hexdigest()
+        if old["checksum"] == checksum or await self.db.value("select 1 from documents where checksum = %s", (checksum,)):
+            return old["id"], "same"
+        await self.db.run(
+            "update documents set title = %s, size = %s, checksum = %s, created_at = now(), wiki = '', wiki_part = 0 where id = %s",
+            (title, len(data), checksum, old["id"]),
+        )
+        await self._read(old["id"], title, data, "text/markdown")
+        return old["id"], "updated"
+
+    async def _read(self, document_id: str, title: str, data: bytes, media_type: str) -> None:
         try:
             text = await asyncio.to_thread(to_text, data, title)
             markdown = title.lower().endswith((".md", ".markdown")) or "markdown" in media_type
@@ -69,12 +85,12 @@ class Knowledge:
         except Exception as error:
             log.warning("문서 등록 실패: %s", title, exc_info=True)
             await self.db.run("update documents set status = 'failed', error = %s where id = %s", (str(error)[:500], document_id))
-        return document_id, True
 
     async def _index(self, document_id: str, title: str, pieces: Sequence[Piece]) -> None:
         counted = await asyncio.to_thread(lambda: [Counter(terms(f"{title}\n{p.heading}\n{p.content}")) for p in pieces])
         vectors = await self.embeddings.aembed_documents([_labelled(title, p) for p in pieces]) if self.embeddings and pieces else None
         async with self.db.pool.connection() as conn, conn.transaction(), conn.cursor() as cur:
+            await cur.execute("delete from chunks where document_id = %s", (document_id,))
             for position, (piece, count) in enumerate(zip(pieces, counted, strict=True)):
                 await cur.execute(
                     "insert into chunks (document_id, position, heading, content, token_count) values (%s, %s, %s, %s, %s) returning id",
@@ -92,13 +108,54 @@ class Knowledge:
                         f"update chunks set embedding = %s::{self._vector}, embedding_model = %s where id = %s",
                         (_literal(vectors[position]), self.embedding_name, row["id"]),
                     )
-            await cur.execute("update documents set status = 'ready', chunk_count = %s where id = %s", (len(pieces), document_id))
+            await cur.execute(
+                "update documents set status = 'ready', error = '', chunk_count = %s where id = %s", (len(pieces), document_id)
+            )
+            # 새 판에서 사라진 부분을 근거로 삼은 위키 글에 표시를 남긴다
+            await cur.execute(
+                "update wiki_sources s set document_id = null where s.document_id = %s"
+                " and not exists (select 1 from chunks c where c.document_id = s.document_id and c.content = s.content)",
+                (document_id,),
+            )
+            await cur.execute(_REJOIN)
+
+    async def embed_missing(self) -> int:
+        """임베딩을 켜거나 모델을 바꾸기 전에 등록한 문서도 뜻으로 찾을 수 있게 한다."""
+        done = 0
+        while self.embeddings:
+            rows = await self.db.rows(
+                "select c.id, c.heading, c.content, d.title from chunks c join documents d on d.id = c.document_id"
+                " where c.embedding_model is distinct from %s order by c.id limit %s",
+                (self.embedding_name, EMBED_AT_ONCE),
+            )
+            if not rows:
+                break
+            vectors = await self.embeddings.aembed_documents([_labelled(r["title"], Piece(r["heading"], r["content"])) for r in rows])
+            await self.db.many(
+                f"update chunks set embedding = %s::{self._vector}, embedding_model = %s where id = %s",
+                [(_literal(v), self.embedding_name, r["id"]) for r, v in zip(rows, vectors, strict=True)],
+            )
+            done += len(rows)
+        return done
 
     async def remove(self, document_id: str) -> bool:
-        return bool(await self.db.run("delete from documents where id = %s", (document_id,)))
+        async with self.db.pool.connection() as conn, conn.transaction():
+            cur = await conn.execute("delete from documents where id = %s", (document_id,))
+            await conn.execute(_REJOIN)
+            return bool(cur.rowcount)
 
     async def documents(self) -> list[dict[str, Any]]:
-        return await self.db.rows("select * from documents order by created_at desc")
+        """등록한 문서와, 위키에 정리했으면 그 요약."""
+        return await self.db.rows(
+            "select d.*, p.id as page_id, p.summary from documents d left join wiki_pages p on p.document_id = d.id order by d.created_at desc"
+        )
+
+    async def same_name(self, title: str, document_id: str) -> list[dict[str, Any]]:
+        """이름이 같은 다른 문서. 새 판을 올린 것일 수 있다."""
+        return await self.db.rows(
+            "select id, title, created_at from documents where lower(title) = lower(%s) and id <> %s order by created_at",
+            (title, document_id),
+        )
 
     async def titles(self, limit: int) -> list[str]:
         rows = await self.db.rows("select title from documents where status = 'ready' order by created_at desc limit %s", (limit,))
@@ -112,7 +169,7 @@ class Knowledge:
     # 검색 ----------------------------------------------------
 
     async def search(self, query: str, k: int = 6) -> list[Document]:
-        ranked = [await self._by_words(query, k * 4)]
+        ranked = [await by_words(self.db, CHUNKS, query, k * 4)]
         if self.embeddings:
             ranked.append(await self._by_meaning(query, k * 4))
         score: Counter[int] = Counter()
@@ -131,11 +188,6 @@ class Knowledge:
             for i in best
             if (row := by_id.get(i))
         ]
-
-    async def _by_words(self, query: str, limit: int) -> list[int]:
-        words = await asyncio.to_thread(terms, query)
-        rows = await self.db.rows(_BM25, {"terms": words, "k1": K1, "b": B, "limit": limit}) if words else []
-        return [r["id"] for r in rows]
 
     async def _by_meaning(self, query: str, limit: int) -> list[int]:
         assert self.embeddings is not None

@@ -26,10 +26,12 @@ from baton.api.deps import clear_uploads
 from baton.config import Settings, get_settings
 from baton.container import Container, open_container
 from baton.guard.langsmith import mask_exports
+from baton.knowledge.wiki import WikiError
 from baton.llm.registry import UnknownModel
 from baton.mcp_server import build_mcp
 from baton.runtime.approvals import NotPending
 from baton.runtime.manager import BadPlan, Busy, NotFound
+from baton.tools.web import Unreadable
 from baton.workspace import WorkspaceError, media_type
 
 log = logging.getLogger(__name__)
@@ -46,6 +48,8 @@ STATUS: dict[type[Exception], int] = {
     BadPlan: 422,
     UnknownModel: 422,
     WorkspaceError: 400,
+    WikiError: 409,
+    Unreadable: 422,
 }
 
 

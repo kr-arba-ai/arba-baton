@@ -14,10 +14,13 @@ import httpx
 import pytest
 import uvicorn
 from fastmcp import Client
+from fastmcp.exceptions import ToolError
 from pydantic import SecretStr
 
 from baton.app import UnsafeHost, create_app
 from baton.config import Settings
+
+LEAVE = "# 연차\n\n연차는 사흘 전에 신청한다.\n\n# 병가\n\n병가는 그날 알린다."
 
 
 @asynccontextmanager
@@ -178,6 +181,81 @@ async def test_knowledge_and_settings(http: httpx.AsyncClient) -> None:
     assert {"prepare", "plan", "confirm", "dispatch", "review", "report"} <= {n["id"] for n in graph["nodes"]}
 
 
+async def test_wiki(http: httpx.AsyncClient) -> None:
+    added = (await http.post("/api/documents", json={"title": "휴가 규정.md", "text": LEAVE})).json()
+    assert added["same_name"] == [] and (await http.get("/api/wiki")).json() == {"pages": [], "log": [], "troubles": [], "run": None}
+    run_id = (await http.post("/api/wiki/build", json={"documents": [added["id"]]})).json()["id"]
+    events = await follow(http, f"/api/runs/{run_id}/events", reached("done", "failed"))
+    assert events[-1]["data"]["status"] == "done", events[-1]
+    assert (await http.post("/api/wiki/build", json={})).status_code == 409
+    assert (await http.get("/api/runs")).json() == [], "위키 정리는 작업 목록에 섞이지 않는다"
+
+    wiki = (await http.get("/api/wiki")).json()
+    assert wiki["run"]["id"] == run_id and wiki["log"][0]["title"] == "휴가 규정.md"
+    pages = {p["title"]: p["id"] for p in wiki["pages"]}
+    page = (await http.get(f"/api/wiki/pages/{pages['연차']}")).json()
+    change = {k: page[k] for k in ("title", "kind", "summary", "aliases", "version")} | {"body": "연차는 [[휴가 규정 요약]]을 본다 [1]."}
+    where = f"/api/wiki/pages/{page['id']}"
+    assert (await http.put(where, json=change)).status_code == 204
+    old = await http.put(where, json=change)
+    assert old.status_code == 409 and "그 사이에" in old.json()["detail"]
+    now = (await http.get(where)).json()
+    assert (now["version"], now["edited"], [p["title"] for p in now["links"]]) == (2, True, ["휴가 규정 요약"])
+    assert (await http.get(f"{where}/revisions/1")).json()["body"] == page["body"]
+    assert (await http.post(f"{where}/restore", json={"version": 1})).status_code == 204
+    assert (await http.get(where)).json()["body"] == page["body"]
+    assert (await http.post(f"{where}/proposal", json={"accept": True})).status_code == 404
+
+    own = {"title": "[팀] 규칙", "body": "직접 쓴 글"}
+    made = (await http.post("/api/wiki/pages", json=own)).json()["id"]
+    assert (await http.get(f"/api/wiki/pages/{made}")).json()["title"] == "팀 규칙", "링크 문법을 깨는 글자는 뺀다"
+    assert (await http.post("/api/wiki/pages", json=own)).status_code == 409
+    assert (await http.post("/api/wiki/pages", json=own | {"title": "[[ ]]"})).status_code == 422
+    assert (await http.delete(f"/api/wiki/pages/{made}")).status_code == 204
+    assert (await http.get(f"/api/wiki/pages/{made}")).status_code == 404
+    file = await http.get("/api/wiki/export")
+    assert file.content[:2] == b"PK" and "baton-wiki.zip" in file.headers["content-disposition"]
+
+
+async def test_ask(http: httpx.AsyncClient) -> None:
+    await http.post("/api/documents", json={"title": "휴가 규정.md", "text": LEAVE})
+    run_id = (await http.post("/api/ask", json={"question": "연차는 언제까지 신청해?"})).json()["id"]
+    events = await follow(http, f"/api/runs/{run_id}/events", reached("done", "failed"))
+    assert any(e["kind"] == "delta" for e in events), "쓰는 동안의 글자도 흘러온다"
+    ready = next(e["data"] for e in events if e["kind"] == "report.ready")
+    assert "사흘 전에 신청한다. [1]" in ready["report"] and ready["sources"][0]["title"] == "휴가 규정.md"
+    detail = (await http.get(f"/api/runs/{run_id}")).json()
+    assert detail["turns"][0]["sources"] == ready["sources"] and detail["run"]["source"] == "ask"
+    assert [a["title"] for a in (await http.get("/api/ask")).json()] == ["연차는 언제까지 신청해?"]
+    kept = (await http.post("/api/wiki/answers", json={"run_id": run_id, "turn": 1})).json()["id"]
+    assert (await http.get(f"/api/wiki/pages/{kept}")).json()["kind"] == "answer"
+    assert (await http.post("/api/ask", json={"question": "x", "model": "없는것"})).status_code == 422
+
+
+async def test_new_documents_can_go_straight_to_the_wiki(http: httpx.AsyncClient) -> None:
+    own = {"knowledge_model": "demo:team", "knowledge_effort": "low", "wiki_auto": True, "wiki_rules": "짧게 쓴다"}
+    assert (await http.patch("/api/settings", json=own)).status_code == 204
+    assert (await http.patch("/api/settings", json={"knowledge_model": "모르는것"})).status_code == 422
+    assert own.items() <= (await http.get("/api/settings")).json().items()
+    await http.post("/api/documents", json={"title": "휴가 규정.md", "text": LEAVE})
+    run = (await http.get("/api/wiki")).json()["run"]
+    await follow(http, f"/api/runs/{run['id']}/events", reached("done", "failed"))
+    assert "연차" in {p["title"] for p in (await http.get("/api/wiki")).json()["pages"]}
+
+
+async def test_web_pages_become_documents(http: httpx.AsyncClient, site: str) -> None:
+    added = (await http.post("/api/documents/link", json={"url": f"{site}/guide"})).json()
+    assert added["title"] == "출장 안내" and added["created"] and not added["updated"]
+    [chunk, *_] = (await http.get(f"/api/documents/{added['id']}")).json()
+    assert chunk["heading"] == "출장 > 신청" and "닷새 전" in chunk["content"]
+    assert (await http.get("/api/documents")).json()[0]["source"] == f"{site}/guide"
+    again = (await http.post("/api/documents/link", json={"url": f"{site}/guide"})).json()
+    assert (again["id"], again["created"], again["updated"]) == (added["id"], False, False)
+    for bad in ("/none", "/empty", "/inside"):
+        refused = await http.post("/api/documents/link", json={"url": site + bad})
+        assert refused.status_code == 422 and refused.json()["detail"]
+
+
 async def test_agents(http: httpx.AsyncClient) -> None:
     body = {"name": "Translator", "summary": "번역한다", "prompt": "번역하라", "tools": ["read"]}
     made = (await http.post("/api/agents", json=body)).json()["id"]
@@ -227,10 +305,22 @@ async def test_evaluation(http: httpx.AsyncClient) -> None:
 
 async def test_other_agents_can_use_it_over_mcp(http: httpx.AsyncClient) -> None:
     async with Client(f"{str(http.base_url).rstrip('/')}/mcp") as client:
-        assert {t.name for t in await client.list_tools()} == {"run_task", "get_task", "list_tasks", "search_knowledge"}
+        assert {t.name for t in await client.list_tools()} == {"run_task", "get_task", "list_tasks", "search_knowledge", "read_wiki"}
         done = (await client.call_tool("run_task", {"goal": "너는 누구야?"})).data
         assert done["status"] == "done" and "데모 모델" in done["report"]
         assert (await client.call_tool("get_task", {"task_id": done["id"]})).data["title"] == done["title"]
+
+        document = (await http.post("/api/documents", json={"title": "휴가 규정.md", "text": LEAVE})).json()["id"]
+        run_id = (await http.post("/api/wiki/build", json={})).json()["id"]
+        await follow(http, f"/api/runs/{run_id}/events", reached("done", "failed"))
+        [found, *_] = (await client.call_tool("search_knowledge", {"query": "연차 신청"})).structured_content["result"]
+        assert found["title"] == "휴가 규정.md" and found["url"].endswith(f"/knowledge?doc={document}&at=0")
+        listed = (await client.call_tool("read_wiki", {})).data["pages"]
+        assert "연차" in {p["title"] for p in listed}
+        read = (await client.call_tool("read_wiki", {"title": "연차"})).data
+        assert "사흘 전에 신청한다. [1]" in read["body"] and read["sources"][0]["title"] == "휴가 규정.md"
+        with pytest.raises(ToolError, match="없는 글"):
+            await client.call_tool("read_wiki", {"title": "없는 것"})
 
 
 async def test_scripts_run_whatever_the_registry_says(settings: Settings, tmp_path: Path) -> None:

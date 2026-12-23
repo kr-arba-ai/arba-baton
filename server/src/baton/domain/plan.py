@@ -12,13 +12,13 @@ from pydantic import BaseModel, ConfigDict, Field
 MAX_STEPS = 12
 
 
-class _Strict(BaseModel):
+class Strict(BaseModel):
     """모든 칸이 필수이고 다른 칸은 없다. 제공자들의 구조화 출력(JSON Schema strict)이 요구하는 조건이다."""
 
     model_config = ConfigDict(extra="forbid")
 
 
-class StepSpec(_Strict):
+class StepSpec(Strict):
     """계획의 한 단계. 에이전트 한 명이 맡는다."""
 
     id: str = Field(description="짧은 영문 식별자. 예: research, build_page")
@@ -30,13 +30,13 @@ class StepSpec(_Strict):
     done_when: str = Field(description="다 됐는지 가릴 수 있는 기준")
 
 
-class Plan(_Strict):
+class Plan(Strict):
     title: str = Field(max_length=200)
     summary: str = ""
     steps: list[StepSpec] = Field(min_length=1, max_length=MAX_STEPS)
 
 
-class LeadReply(_Strict):
+class LeadReply(Strict):
     """총괄의 답. 바로 답하면 `answer`, 팀이 할 일이면 `steps`를 채운다."""
 
     title: str = Field(description="이 작업을 나중에 알아볼 짧은 제목")
@@ -45,13 +45,13 @@ class LeadReply(_Strict):
     steps: list[StepSpec] = Field(description="팀이 할 단계들. 바로 답할 때는 빈 목록")
 
 
-class StepCheck(_Strict):
+class StepCheck(Strict):
     """단계 하나의 결과 확인."""
 
     problems: list[str] = Field(description="끝나는 기준에 어긋난 것으로 직접 확인한 점과 고칠 방법. 없으면 빈 목록")
 
 
-class Review(_Strict):
+class Review(Strict):
     """전체 결과 검토."""
 
     accepted: bool = Field(description="사용자의 요청을 충분히 만족하면 true")

@@ -11,6 +11,8 @@ from typing import Any
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 
+from baton.llm.demo import library
+
 
 @dataclass(frozen=True)
 class Turn:
@@ -77,6 +79,12 @@ def answer(messages: Sequence[BaseMessage], schema: str) -> Turn:
         return Turn(data={"accepted": True, "summary": summary, "steps": []})
     if schema == "Judgement":
         return Turn(data={"passed": False, "reason": "데모 모델은 채점하지 못합니다. 진짜 모델로 돌려 보세요"})
+    if schema == "WikiPlan":
+        return Turn(data=library.plan(last))
+    if schema == "WikiPage":
+        return Turn(data=library.page(last))
+    if "<found>" in last:
+        return Turn(library.reply(last))
     if "<your_step>" not in "".join(m.text for m in messages if isinstance(m, HumanMessage)):
         return Turn(_report(last))
     return _step(messages)

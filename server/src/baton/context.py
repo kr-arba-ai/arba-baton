@@ -19,6 +19,8 @@ from baton.workspace import Workspace
 
 if TYPE_CHECKING:
     from baton.knowledge.service import Knowledge
+    from baton.knowledge.shelf import Shelf
+    from baton.knowledge.wiki import Wiki
     from baton.llm.registry import ModelRegistry
     from baton.runtime.approvals import Approvals
     from baton.runtime.gate import Gate
@@ -32,6 +34,7 @@ class Services:
     models: ModelRegistry
     approvals: Approvals
     knowledge: Knowledge
+    wiki: Wiki
     mcp: McpHub
 
 
@@ -63,6 +66,8 @@ class RunContext:
     fallback_models: tuple[str, ...] = ()
     fallback_efforts: Mapping[str, str] = field(default_factory=dict)  # 대신 쓸 때 생각할 정도. 없으면 평소대로
     efforts: Mapping[str, str] = field(default_factory=dict)  # 설정에서 모델마다 정해 둔, 평소 생각할 정도
+    wiki_rules: str = ""  # 위키 글을 어떻게 쓸지 사용자가 정해 둔 것
+    shelf: Shelf | None = None  # 지식에 물을 때, 꺼내 본 조각과 그 번호
     step_id: str | None = None
 
     def for_step(self, step_id: str) -> RunContext:
