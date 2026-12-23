@@ -299,15 +299,21 @@ test.describe("거절되는 요청", () => {
 });
 
 test.describe("연결", () => {
-  test.use({ expected: [/ERR_INTERNET_DISCONNECTED/] });
+  test.use({ expected: [/ERR_CONNECTION_REFUSED/] });
 
-  test("서버와 끊기면 알리고, 이어지면 사라진다", async ({ page, context }) => {
+  test("서버와 끊기면 알리고, 이어지면 사라진다", async ({ page }) => {
+    // 바톤을 껐다 켤 때처럼, 듣던 연결이 끝나고 다시 거는 연결은 거절된다. 브라우저를 오프라인으로 바꾸는 방법은 쓰지 않는다.
+    // 이미 열린 연결은 서버가 다음 신호를 보내는 15초 뒤에야 끊긴다
+    let tries = 0;
+    await page.route("**/api/events", (route) =>
+      tries++ ? route.abort("connectionrefused") : route.fulfill({ contentType: "text/event-stream", body: ": 연결됨\n\n" }),
+    );
     await page.goto("/runs");
-    await page.getByText("새 작업").first().waitFor();
     const banner = page.getByText("서버와 연결이 끊겼습니다");
-    await context.setOffline(true);
     await expect(banner).toBeVisible();
-    await context.setOffline(false);
+    await expect.poll(() => tries).toBeGreaterThan(1);
+    await expect(banner).toBeVisible();
+    await page.unroute("**/api/events");
     await expect(banner).toBeHidden();
   });
 });
