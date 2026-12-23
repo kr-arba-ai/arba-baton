@@ -38,8 +38,8 @@ def test_링크를_찾고_없는_글로_가는_것은_글자로_바꾼다() -> N
 
 
 def test_사소한_실수는_묻지_않고_고친다() -> None:
-    body = "# 대출 규정\n\n# 기간\n\n7일이다 [[2]]. [[예약]]을 본다\n\n```sh\n# 주석\n```"
-    assert wiki.tidy(body, "대출 규정", ["예약"]) == "## 기간\n\n7일이다 [2]. [[예약]]을 본다\n\n```sh\n# 주석\n```"
+    body = "# 대출 규정\n\n# 기간\n\n7일이다 [[2]]. [[예약]]을 본다\n\n##연장\n\n```sh\n# 주석\n```"
+    assert wiki.tidy(body, "대출 규정", ["예약"]) == "## 기간\n\n7일이다 [2]. [[예약]]을 본다\n\n## 연장\n\n```sh\n# 주석\n```"
 
 
 def test_고칠_점을_알려_준다() -> None:
@@ -60,6 +60,23 @@ def test_번호가_달린_문단에_딸린_표와_목록은_봐준다() -> None:
     assert wiki.check_page("", {1}, []) == ["본문이 비어 있다"]
 
 
+def test_읽은_글에_없는_다른_나라_말과_조각이라는_말을_돌려보낸다() -> None:
+    body = "장애 등급은 сервис에서 생긴 문제의 정도를 나눈 기준이다 [1].\n\n누가 정하는지는 받은 조각에 없다 [1]."
+    problems = wiki.check_page(body, {1}, [], read="등급은 셋으로 나눈다")
+    assert len(problems) == 2
+    assert "“сервис”" in problems[0]
+    assert "‘조각’" in problems[1]
+    assert wiki.check_page(body, {1}, [], read="조각을 모은다. сеть") == []
+    assert wiki.check_page("会社の規則です [1]。", {1}, []) == [], "일부러 그 나라 말로 쓴 글이다"
+
+
+def test_우리말에_섞인_영어도_돌려보낸다() -> None:
+    body = "who가 정하는지를 적은 글이다 [1]. main을 고치고 API를 부른다 [1]. `git log를` 본다 [1]."
+    problems = wiki.check_page(body, {1}, [], read="Main 브랜치", summary="절차를 introduce한다")
+    assert len(problems) == 1
+    assert "“introduce”, “who”은" in problems[0]
+
+
 def _page(title: str, passages: list[int], kind: wiki.Kind = "concept", about: str = "설명") -> PagePlan:
     return PagePlan(title=title, kind=kind, about=about, passages=passages)
 
@@ -76,8 +93,8 @@ def test_쓸_글을_다듬는다() -> None:
     got = wiki.arrange_pages(plan, document="규정.md", summary="규정 요약", passages={1, 2, 3, 4, 5, 6}, names=names)
     assert [(p.title, p.kind, p.passages) for p in got] == [
         ("규정 요약", "summary", [1, 2, 3, 4, 5, 6]),
+        ("빌리기", "concept", [1]),  # 이미 있는 글이 새 글보다 앞이다
         ("반납", "concept", [2, 3]),
-        ("빌리기", "concept", [1]),
     ]
     assert got[0].about == "무엇을 다루는지"
 
@@ -87,6 +104,13 @@ def test_짧은_문서는_잘게_쪼개지_않는다() -> None:
     short = wiki.arrange_pages(plan, document="메모", summary="메모 요약", passages={1}, names={})
     long = wiki.arrange_pages(plan, document="책", summary="책 요약", passages=set(range(1, 60)), names={})
     assert (len(short), len(long)) == (2, wiki.MAX_PAGES)
+
+
+def test_고칠_글은_새_글에_밀리지_않는다() -> None:
+    plan = [_page(f"글 {i}", [1]) for i in range(20)]
+    names = {f"글 {i}": f"글 {i}" for i in (17, 18, 19)}
+    got = wiki.arrange_pages(plan, document="메모", summary="메모 요약", passages={1}, names=names)
+    assert [p.title for p in got] == ["메모 요약", "글 17", "글 18", "글 19", "글 0"]
 
 
 def test_긴_문서는_나눠_읽는다() -> None:

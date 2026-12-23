@@ -348,7 +348,7 @@ function Knowledge({
         </Role>
         <Switch
           label="문서를 등록하면 바로 위키에 반영"
-          hint="끄면 지식 화면에서 직접 누를 때만 정리합니다. 문서 하나에 모델을 보통 네댓 번 부릅니다"
+          hint="끄면 지식 화면에서 직접 누를 때만 정리합니다. 문서 하나에 모델을 보통 대여섯 번 부릅니다"
           checked={wiki_auto}
           onChange={(checked) => onSave({ wiki_auto: checked })}
         />

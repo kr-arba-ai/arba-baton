@@ -138,6 +138,7 @@ async def write(state: WriteInput, runtime: Runtime[RunContext]) -> Row:
     index = await wiki.index(NEAR, near=f"{page.title}\n{page.about}")
     links = [t for t in dict.fromkeys([*state["titles"], *(p["title"] for p in index)]) if key(t) != key(page.title)]
     known = [*state["titles"], *await wiki.names()]
+    read = "\n".join([*known, *(s["content"] for s in sources.values()), now["body"] if now else ""])
 
     request = prompts.wiki_page(page, now, {n: sources[n] for n in new}, gone=gone, links=links, rules=context.wiki_rules)
     messages: list[AnyMessage] = [HumanMessage(request)]
@@ -152,7 +153,7 @@ async def write(state: WriteInput, runtime: Runtime[RunContext]) -> Row:
                 return {"drafts": [], "phase": "write"}
             break  # 고쳐 달라고 한 답만 형식이 틀렸다. 앞에 쓴 것을 다듬어 쓴다
         answer = written.model_copy(update={"body": tidy(written.body, page.title, known)})
-        problems = check_page(answer.body, sources, known, kept)
+        problems = check_page(answer.body, sources, known, kept, read=read, summary=answer.summary)
         lost = not set(kept) <= set(cited(answer.body))
         if not problems:
             break

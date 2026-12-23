@@ -51,10 +51,10 @@ export const unfiled = (documents: KnowledgeDocument[] = []) =>
 const PER_PART = 40; // 서버는 24,000자씩 나눠 읽는다. 한 조각은 보통 600자쯤이다
 const MAX_PAGES = 8;
 
-/** 위키에 반영하면서 모델을 부를 횟수의 어림. 나눈 부분마다 무엇을 쓸지 한 번 정하고, 글마다 한 번씩 쓴다. */
+/** 위키에 반영하면서 모델을 부를 횟수의 어림. 나눈 부분마다 무엇을 쓸지 한 번 정하고, 글마다 한 번씩 쓰고, 하나쯤은 고쳐 쓴다. */
 export function callsFor(documents: Pick<KnowledgeDocument, "chunk_count">[]): number {
   return documents.reduce((sum, { chunk_count }) => {
     const parts = Math.ceil(chunk_count / PER_PART);
-    return sum + parts * (1 + Math.min(MAX_PAGES, 2 + Math.floor(chunk_count / parts / 3)));
+    return sum + parts * (2 + Math.min(MAX_PAGES, 2 + Math.floor(chunk_count / parts / 3)));
   }, 0);
 }
