@@ -38,8 +38,10 @@ export function numbersIn(text: string): Set<number> {
 const escaped = (text: string) => text.trim().replace(/[\\*_~[\]<>]/g, "\\$&");
 
 const JOINER = "\u2060"; // 보이지 않는 이음 글자. 번호가 문장에서 떨어져 혼자 다음 줄로 가지 않게 한다
+const BETWEEN = /(?<=\(#cite\/\d+\)),(?=\u2060\[)/g; // `[1], [2]`의 쉼표
+const BEFORE_STOP = /((?:\u2060\[\d+\]\(#cite\/\d+\))+)([.,!?])(?=\s|$)/g;
 
-/** 번호는 `#cite/번호`로, 글 링크는 그 글의 주소로 잇는다. 모르는 번호는 그대로 두고, 없는 글은 글자로 남긴다. */
+/** 번호는 `#cite/번호`로, 글 링크는 그 글의 주소로 잇는다. 모르는 번호는 그대로 두고, 없는 글은 글자로 남긴다. 번호는 문장 부호 뒤에 놓는다. */
 export function linkUp(text: string, numbers: ReadonlySet<number>, known: (title: string) => boolean): string {
   return outsideCode(text, (part) =>
     part
@@ -49,7 +51,9 @@ export function linkUp(text: string, numbers: ReadonlySet<number>, known: (title
       .replace(CITE, (whole, inside: string) => {
         const found = spread(inside).filter((n) => numbers.has(n));
         return found.length ? found.map((n) => `${JOINER}[${n}](#cite/${n})`).join("") : whole;
-      }),
+      })
+      .replace(BETWEEN, "")
+      .replace(BEFORE_STOP, "$2$1"),
   );
 }
 

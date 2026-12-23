@@ -70,6 +70,12 @@ def test_읽은_글에_없는_다른_나라_말과_조각이라는_말을_돌려
     assert wiki.check_page("会社の規則です [1]。", {1}, []) == [], "일부러 그 나라 말로 쓴 글이다"
 
 
+def test_없는_것을_없다고_적으면_돌려보낸다() -> None:
+    body = "사후 정리는 이틀 안에 한다 [1].\n\n## 모르는 것\n\n누가 하는지는 이 문서에 적혀 있지 않다 [1]."
+    assert len(wiki.check_page(body, {1}, [], read="사후 정리는 이틀 안에 한다")) == 1
+    assert wiki.check_page(body, {1}, [], read="담당자가 적혀 있지 않으면 팀장이 한다") == [], "문서가 한 말이다"
+
+
 def test_우리말에_섞인_영어도_돌려보낸다() -> None:
     body = "who가 정하는지를 적은 글이다 [1]. main을 고치고 API를 부른다 [1]. `git log를` 본다 [1]."
     problems = wiki.check_page(body, {1}, [], read="Main 브랜치", summary="절차를 introduce한다")

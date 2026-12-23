@@ -154,6 +154,7 @@ _FOREIGN = [  # 키릴, 히브리, 아랍, 데바나가리, 타이, 가나, 한�
 ]
 
 _MIXED = re.compile(r"(?<![A-Za-z])[a-z]{3,}(?=[가-힣])")  # `who가`처럼 우리말에 섞어 쓴 영어 낱말
+_ABSENT = re.compile(r"(?:적혀|나와|쓰여) ?있지 않|확인할 수 없")
 
 
 def check_page(
@@ -177,6 +178,8 @@ def check_page(
         problems.append(f"{', '.join(f'“{word}”' for word in odd[:4])}은 받은 글에 없는 다른 나라 말이다. 이 글의 말로 바꾼다")
     if "조각" in _prose(body) and "조각" not in read:
         problems.append("읽는 사람은 조각이 무엇인지 모른다. ‘조각’이 들어간 문장은 빼거나, 그 말 없이 다시 적는다")
+    if (absent := _ABSENT.search(_prose(body))) and absent[0] not in read:  # 다른 문서를 더하면 틀린 말이 된다
+        problems.append(f"문서에 없는 것을 없다고 적었다(“{absent[0]}”). 그 문장과, 그 말만 담은 소제목을 뺀다")
     return problems
 
 

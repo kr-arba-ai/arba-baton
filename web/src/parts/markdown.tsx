@@ -25,6 +25,14 @@ const components: Components = {
     if (href.startsWith("/knowledge?")) return <Link to={href} {...rest} />; // 에이전트가 등록한 문서를 출처로 적은 것
     return <a target="_blank" rel="noreferrer" href={href} {...rest} />;
   },
+  // 위키가 문서끼리 다른 말을 함께 적어 둔 자리(`> **어긋남** …`). 긴 글에서도 바로 눈에 띄게 한다
+  blockquote: ({ node, children }) => {
+    const said = node?.children.find((child) => child.type === "element");
+    const first = said?.children[0];
+    const word = first?.type === "element" && first.tagName === "strong" ? first.children[0] : undefined;
+    const conflict = word?.type === "text" && word.value.startsWith("어긋남");
+    return <blockquote className={conflict ? "conflict" : undefined}>{children}</blockquote>;
+  },
   pre: ({ children }) => {
     const code = (children as { props?: { className?: string; children?: string } })?.props;
     const language = code?.className?.match(/language-([\w+#-]+)/)?.[1];

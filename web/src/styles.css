@@ -275,6 +275,16 @@
       border-left: 3px solid var(--line-strong);
       padding-left: 1em;
       color: var(--ink-2);
+      &.conflict {
+        border-color: var(--amber-fill);
+        border-radius: 0 8px 8px 0;
+        background: var(--amber-soft);
+        padding: 0.6em 1em;
+        color: var(--ink);
+        > p {
+          margin: 0;
+        }
+      }
     }
     hr {
       border: 0;
