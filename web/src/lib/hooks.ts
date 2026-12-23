@@ -1,4 +1,9 @@
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { api } from "./api";
+
+export const useSettings = () => useQuery({ queryKey: ["settings"], queryFn: api.settings, staleTime: 60_000 });
+export const useModels = () => useQuery({ queryKey: ["models"], queryFn: () => api.models(), staleTime: 60_000 });
 
 /** 켜져 있는 동안 일정한 간격으로 다시 그린다. 걸린 시간을 보여 줄 때 쓴다. */
 export function useNow(active: boolean, every = 1000): number {

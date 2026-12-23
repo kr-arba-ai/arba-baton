@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import secrets
 from dataclasses import asdict
-from typing import Any, Literal
+from typing import Any
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from baton.api.deps import App, ShortText, Text
 from baton.container import Container
+from baton.domain.effort import Effort
 from baton.domain.plan import slug
 from baton.domain.roles import STAFF, TOOLSETS, Agent
 from baton.llm.registry import split_spec
@@ -24,7 +25,7 @@ class AgentBody(BaseModel):
     prompt: Text
     tools: list[str] = Field(default_factory=list)
     model: str = ""
-    effort: Literal["", "low", "medium", "high", "xhigh", "max"] = ""
+    effort: Effort = ""
     enabled: bool = True
 
 

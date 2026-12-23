@@ -16,7 +16,7 @@ from fake_cli import CALLS, TRIP, call_tool, halves, log, out
 if sys.argv[1:] == ["models"]:
     if os.environ.get("FAKE_LOGGED_OUT"):
         sys.exit("Please sign in to view available models. Launch the CLI without arguments to sign in.")
-    for slug in ("gemini-helium-low", "gemini-helium-high", "gemini-4-hydrogen-low"):
+    for slug in ("gemini-helium-high", "gemini-helium-low", "gemini-4-hydrogen-low"):
         print(f"{slug}\t{slug.title()}")
     sys.exit()
 if sys.argv[1:4] == ["conversations", "clean", "--yes"]:
@@ -80,7 +80,7 @@ def answer(text: str) -> None:
     result(response=text)
 
 
-log(opened={"model": args["--model"], "effort": args["--effort"], "system": system.strip()}, tools=json.loads(agent["tools"]))
+log(opened={"model": args["--model"], "effort": args.get("--effort"), "system": system.strip()}, tools=json.loads(agent["tools"]))
 out(event="init", conversation_id=conversation, init={"model": args["--model"], "tools": []})
 for turns, line in enumerate(sys.stdin, 1):
     heard = json.loads(line)["message"]["content"]

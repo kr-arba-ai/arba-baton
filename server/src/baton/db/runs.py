@@ -88,7 +88,7 @@ class Runs:
 
     async def calls(self, run_id: str) -> list[dict[str, Any]]:
         return await self._db.rows(
-            "select id, step_id, node, role, model, status, error, input_tokens, cached_tokens, output_tokens, thinking_tokens,"
+            "select id, step_id, node, role, model, effort, status, error, input_tokens, cached_tokens, output_tokens, thinking_tokens,"
             " cost_usd::float8 as cost_usd, first_token_ms, duration_ms, created_at from model_calls where run_id = %s order by created_at",
             (run_id,),
         )

@@ -1,4 +1,4 @@
-import { LoaderCircle } from "lucide-react";
+import { ChevronDown, LoaderCircle } from "lucide-react";
 import { Slot } from "radix-ui";
 import type { ComponentProps, ReactNode } from "react";
 import { cn } from "@/lib/cn";
@@ -58,6 +58,22 @@ export function Button({
     </button>
   );
 }
+
+/** 지금 고른 것을 보여 주고, 누르면 메뉴를 여는 단추. */
+export const MenuButton = ({ icon, children, className, ...rest }: ComponentProps<"button"> & { icon: ReactNode }) => (
+  <button
+    type="button"
+    className={cn(
+      "inline-flex h-8 min-w-0 items-center gap-1.5 rounded-md px-2 text-ink-2 text-sm hover:bg-hover hover:text-ink data-[state=open]:bg-hover [&_svg]:size-4 [&_svg]:shrink-0",
+      className,
+    )}
+    {...rest}
+  >
+    <span className="max-sm:hidden">{icon}</span>
+    <span className="truncate">{children}</span>
+    <ChevronDown className="!size-3.5 text-ink-3" />
+  </button>
+);
 
 /** 그림만 있는 단추. 무엇을 하는지는 `label`이 말한다(화면 낭독기와 말풍선에 쓰인다). */
 export function IconButton({

@@ -103,6 +103,7 @@ export function MenuItem({
   danger,
   checked,
   disabled,
+  keepOpen,
 }: {
   icon?: ReactNode;
   children: ReactNode;
@@ -110,11 +111,16 @@ export function MenuItem({
   danger?: boolean;
   checked?: boolean;
   disabled?: boolean;
+  /** 골라도 메뉴를 닫지 않는다 */
+  keepOpen?: boolean;
 }) {
   return (
     <DropdownMenu.Item
       disabled={disabled}
-      onSelect={onSelect}
+      onSelect={(e) => {
+        if (keepOpen) e.preventDefault();
+        onSelect();
+      }}
       className={cn(
         "flex cursor-pointer select-none items-center gap-2.5 rounded-[7px] px-2.5 py-1.5 text-sm outline-none data-disabled:pointer-events-none data-highlighted:bg-hover data-disabled:opacity-45 [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-ink-3",
         danger && "text-red [&_svg]:text-red",
@@ -126,6 +132,37 @@ export function MenuItem({
     </DropdownMenu.Item>
   );
 }
+
+/** 메뉴 안에 나란히 놓고 하나를 고르는 칸들. 골라도 메뉴가 닫히지 않는다. */
+export const MenuChoices = <V extends string>({
+  label,
+  value,
+  onChange,
+  choices,
+}: {
+  label: string;
+  value: V;
+  onChange: (value: V) => void;
+  choices: { value: V; label: ReactNode }[];
+}) => (
+  <DropdownMenu.RadioGroup
+    aria-label={label}
+    value={value}
+    onValueChange={(next) => onChange(next as V)}
+    className="flex flex-wrap gap-1 px-2 pt-0.5 pb-1"
+  >
+    {choices.map((choice) => (
+      <DropdownMenu.RadioItem
+        key={choice.value}
+        value={choice.value}
+        onSelect={(e) => e.preventDefault()}
+        className="cursor-pointer select-none rounded-[7px] border border-line px-2 py-1 text-ink-2 text-xs outline-none data-highlighted:border-line-strong data-highlighted:bg-hover data-[state=checked]:border-blue data-[state=checked]:bg-blue-soft data-[state=checked]:font-medium data-[state=checked]:text-blue"
+      >
+        {choice.label}
+      </DropdownMenu.RadioItem>
+    ))}
+  </DropdownMenu.RadioGroup>
+);
 
 export const MenuLabel = ({ children }: { children: ReactNode }) => (
   <DropdownMenu.Label className="px-2.5 pt-2 pb-1 font-medium text-ink-3 text-xs">{children}</DropdownMenu.Label>

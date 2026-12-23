@@ -5,8 +5,9 @@ import { useNavigate } from "react-router";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { ago, clock } from "@/lib/format";
-import type { Checkpoint } from "@/lib/types";
-import { ApprovalMenu, ModelMenu } from "@/parts/options";
+import type { Checkpoint, RunOptions } from "@/lib/types";
+import { ModelMenu } from "@/parts/model";
+import { ApprovalMenu } from "@/parts/options";
 import { Button } from "@/ui/button";
 import { Empty, Loading, Problem } from "@/ui/display";
 import { Dialog } from "@/ui/overlay";
@@ -86,7 +87,7 @@ export function PointsTab() {
 
 function ForkDialog({ point, onClose }: { point: Checkpoint; onClose: () => void }) {
   const run = useRun((s) => s.run);
-  const [options, setOptions] = useState({ ...run.options, model: run.model });
+  const [options, setOptions] = useState<RunOptions>({ ...run.options, model: run.model });
   const navigate = useNavigate();
   const queries = useQueryClient();
   const fork = useMutation({
@@ -116,7 +117,7 @@ function ForkDialog({ point, onClose }: { point: Checkpoint; onClose: () => void
       }
     >
       <div className="flex flex-wrap items-center gap-2 rounded-lg border border-line p-2">
-        <ModelMenu value={options.model} fallback={run.model} onChange={(model) => setOptions({ ...options, model })} />
+        <ModelMenu value={options} fallback={run.model} onChange={setOptions} />
         <ApprovalMenu value={options.approval} onChange={(approval) => setOptions({ ...options, approval })} />
       </div>
       <p className="mt-3 text-ink-3 text-sm">

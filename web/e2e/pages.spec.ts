@@ -1,4 +1,4 @@
-import { expect, start, status, test } from "./app";
+import { asking, expect, start, status, test } from "./app";
 
 test("지식: 문서를 넣고, 찾아보고, 지운다", async ({ page }) => {
   await page.goto("/knowledge");
@@ -136,8 +136,8 @@ test("평가: 문제를 만들고, 돌리고, 결과를 본다", async ({ page }
 test("설정: 바꾼 것이 남는다", async ({ page }) => {
   await page.goto("/settings");
   const pick = async (label: string, option: RegExp) => {
-    await page.getByRole("combobox", { name: label }).first().click();
-    await page.getByRole("option", { name: option }).first().click();
+    await page.getByRole("combobox", { name: label, exact: true }).click();
+    await page.getByRole("option", { name: option }).click();
   };
   await pick("생각하는 정도", /^높음/);
   await page.getByRole("button", { name: "동시에 하는 단계 늘리기" }).click();
@@ -151,7 +151,7 @@ test("설정: 바꾼 것이 남는다", async ({ page }) => {
 
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-  await expect(page.getByRole("combobox", { name: "생각하는 정도" }).first()).toContainText("높음");
+  await expect(page.getByRole("combobox", { name: "생각하는 정도", exact: true })).toContainText("높음");
   await expect(page.getByText("4", { exact: true })).toBeVisible();
   await page.getByRole("listitem").filter({ hasText: "ollama:qwen3" }).getByRole("button", { name: "지우기" }).click();
   await expect(page.getByText("ollama:qwen3")).toHaveCount(0);
@@ -174,6 +174,50 @@ test("홈: 고른 선택을 기본값으로 저장한다", async ({ page }) => {
   await expect(page.getByLabel("예산(달러)")).toHaveValue("3");
   const defaults = { approval: "all", budget_usd: null };
   await page.request.patch("/api/settings", { data: { options: defaults } });
+});
+
+test("모델: 그 모델이 받는 만큼만 생각하는 정도를 고르고, 모델마다 따로 정해 둔다", async ({ page }) => {
+  const menu = page.locator("main button", { hasText: /^(데모 모델|Qwen4)/ }); // 메뉴가 열려 있을 때도 본다
+  const levels = page.getByRole("menuitemradio");
+  const chosen = page.getByRole("menuitemradio", { checked: true });
+  await page.goto("/");
+  await expect(menu).toHaveText("데모 모델 · 보통");
+  await menu.click();
+  await expect(levels).toHaveText(["낮음", "보통", "높음"]);
+  await levels.filter({ hasText: "높음" }).click();
+  await expect(chosen).toHaveText("높음"); // 고른 뒤에도 메뉴가 열려 있어 모델까지 이어서 고를 수 있다
+  await expect(menu).toHaveText("데모 모델 · 높음");
+  await page.getByRole("menuitem", { name: "Qwen4 35B A3B" }).click();
+  await expect(menu).toHaveText("Qwen4 35B A3B"); // 앞 모델에서 고른 정도를 가져오지 않는다
+
+  await menu.click();
+  await expect(levels).toHaveText(["기본", "끄기", "낮음", "높음", "아주 높음"]);
+  await expect(chosen).toHaveText("기본");
+  await levels.filter({ hasText: "아주 높음" }).click();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "세부 설정" }).click();
+  await page.getByRole("button", { name: "지금 고른 것을 기본값으로 저장" }).click();
+  await expect(page.getByText("새 작업의 기본값으로 저장했습니다")).toBeVisible();
+  await expect(page.getByRole("button", { name: "지금 고른 것을 기본값으로 저장" })).toHaveCount(0);
+
+  await page.goto("/settings");
+  await expect(page.getByRole("combobox", { name: "기본 모델" })).toContainText("Qwen4 35B A3B");
+  await expect(page.getByRole("combobox", { name: "생각하는 정도", exact: true })).toContainText("아주 높음");
+  await page.getByText("데모 (키 없이 체험)").click();
+  await page.getByRole("combobox", { name: "데모 모델 생각하는 정도" }).click();
+  await expect(page.getByRole("option")).toHaveText([/^낮음/, /^보통 \(기본\)/, /^높음/]);
+  await page.getByRole("option", { name: /^낮음/ }).click();
+  await expect
+    .poll(async () => (await (await page.request.get("/api/settings")).json()).efforts)
+    .toEqual({ "strata:qwen4-35b-a3b-ud-q4_k_xl": "xhigh", "demo:team": "low" });
+
+  await page.request.patch("/api/settings", { data: { default_model: "demo:team", efforts: { "demo:team": "low" } } });
+  await start(page);
+  await expect(asking(page)).toContainText("이 계획대로 시작할까요?");
+  await page.getByRole("tab", { name: "추적" }).click();
+  await page.getByRole("button", { name: /총괄/ }).first().click();
+  await expect(page.getByRole("dialog", { name: "총괄 호출" })).toContainText("생각하는 정도낮음");
+  await page.request.patch("/api/settings", { data: { efforts: {} } });
 });
 
 test("구조: 칸을 누르면 설명이 바뀐다", async ({ page }) => {

@@ -10,6 +10,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from baton.domain.effort import Effort
+
 Approval = Literal["all", "risky", "none"]
 
 
@@ -19,7 +21,7 @@ class RunOptions(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     model: str = Field("", description="빈 값이면 기본 모델")
-    effort: Literal["", "low", "medium", "high", "xhigh", "max"] = ""
+    effort: Effort = Field("", description="`model`이 생각하는 정도. 빈 값이면 그 모델에 정해 둔 대로")
     approval: Approval = Field("all", description="all: 계획과 위험한 일, risky: 위험한 일만, none: 되돌리기 어려운 일만 묻는다")
     max_parallel: int = Field(3, ge=1, le=8)
     budget_usd: float | None = Field(None, gt=0)

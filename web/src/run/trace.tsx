@@ -7,6 +7,7 @@ import { clock, dateTime, duration, modelName, money, number, tokens } from "@/l
 import type { CallMessage, CallRow } from "@/lib/types";
 import { AgentMark, useAgentName } from "@/parts/agent";
 import { CodeBlock } from "@/parts/code";
+import { effortLabel } from "@/parts/model";
 import { toolLook } from "@/parts/tools";
 import { Empty, Loading, Problem } from "@/ui/display";
 import { Dialog } from "@/ui/overlay";
@@ -119,6 +120,7 @@ function CallDialog({ call, title, onClose }: { call: CallRow; title?: string; o
   });
   const facts: [string, string][] = [
     ["모델", modelName(call.model)],
+    ["생각하는 정도", effortLabel(call.effort)],
     ["끝난 때", clock(call.created_at)],
     ["걸린 시간", duration(call.duration_ms)],
     ["첫 글자까지", call.first_token_ms === null ? "기록 없음" : duration(call.first_token_ms)],

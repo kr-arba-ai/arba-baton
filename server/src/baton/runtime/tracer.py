@@ -20,7 +20,7 @@ from baton.context import Meter
 from baton.db.pool import Db, js
 from baton.graph.middleware.timeline import shorten
 from baton.llm.pricing import Tokens, cost
-from baton.llm.registry import SPEC
+from baton.llm.registry import EFFORT, SPEC
 from baton.runtime.recorder import Recorder
 
 
@@ -51,8 +51,8 @@ class Tracer(AsyncCallbackHandler):
     async def on_llm_new_token(self, token: Any, *, chunk: Any = None, run_id: uuid.UUID, **_: Any) -> None:
         call = self._open.get(run_id)
         message = getattr(chunk, "message", None)
-        if message is not None and message.additional_kwargs.get("retries"):
-            return  # 다시 부른다는 소식일 뿐 답이 온 것은 아니다
+        if message is not None and not (message.content or message.tool_call_chunks or message.additional_kwargs.keys() - {"retries"}):
+            return  # 연결됐거나 다시 부른다는 소식일 뿐 답이 온 것은 아니다
         if call and call.first_token is None:
             call.first_token = time.monotonic()
 
@@ -74,9 +74,9 @@ class Tracer(AsyncCallbackHandler):
         price = cost(spec, tokens, self._prices)
         self._meter.cost += price or 0.0
         await self._db.run(
-            "insert into model_calls (id, run_id, step_id, node, role, model, status, error, input_tokens, cached_tokens,"
+            "insert into model_calls (id, run_id, step_id, node, role, model, effort, status, error, input_tokens, cached_tokens,"
             " output_tokens, thinking_tokens, cost_usd, first_token_ms, duration_ms, request, response)"
-            " values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+            " values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
             (
                 run_id.hex,
                 self._recorder.run_id,
@@ -84,6 +84,7 @@ class Tracer(AsyncCallbackHandler):
                 about.get("lc_source") or about.get("node") or "",
                 about.get("role") or "",
                 spec,
+                about.get(EFFORT) or "",
                 status,
                 error[:4000],
                 tokens.input,

@@ -37,6 +37,8 @@ describe("숫자를 글로", () => {
       "openai:gpt-6.2": "GPT-6.2",
       "antigravity:gemini-helium": "Gemini Helium",
       "google_genai:gemini-4-hydrogen": "Gemini 4 Hydrogen",
+      "strata:qwen4-35b-a3b-ud-q4_k_xl": "Qwen4 35B A3B",
+      "strata:hy4-flash-q8_0": "Hy4 Flash",
       "ollama:qwen3:8b": "qwen3:8b",
       "demo:team": "데모 모델",
       "": "",

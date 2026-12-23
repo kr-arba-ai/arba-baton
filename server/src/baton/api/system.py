@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import asyncio
 from importlib.metadata import version
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field
 
 import baton
 from baton.api.deps import App
+from baton.domain.effort import Level
 from baton.domain.policy import RunOptions
 from baton.llm.pricing import find_price
 from baton.llm.registry import split_spec
@@ -30,7 +31,7 @@ class SettingsBody(BaseModel):
     default_model: str | None = None
     light_model: str | None = None
     fallback_models: list[str] | None = None
-    effort: Literal["low", "medium", "high", "xhigh", "max"] | None = None
+    efforts: dict[str, Level] | None = Field(None, description="모델마다 생각하는 정도. 적지 않은 모델은 그 모델의 기본대로")
     options: RunOptions | None = None
     prices: dict[str, PriceBody] | None = None
 
@@ -55,10 +56,12 @@ async def get_settings(app: App) -> dict[str, Any]:
 async def save_settings(app: App, body: SettingsBody) -> None:
     """새 작업의 기본값을 바꾼다. 보낸 것만 바뀐다."""
     values = body.model_dump(exclude_none=True)
-    for spec in [values.get("default_model"), values.get("light_model"), *values.get("fallback_models", [])]:
+    for spec in [values.get("default_model"), values.get("light_model"), *values.get("fallback_models", []), *values.get("efforts", {})]:
         if spec:
             split_spec(spec)
-    values.get("options", {}).pop("grants", None)
+    if body.options:
+        # 작업마다 고르는 것은 빼고 저장한다. 모델과 정도의 기본값은 `default_model`과 `efforts`에 따로 있다
+        values["options"] = body.options.model_dump(exclude={"model", "effort", "grants"})
     await app.config.save(values)
 
 
@@ -68,8 +71,7 @@ async def list_models(app: App, fresh: bool = False) -> list[dict[str, Any]]:
     custom = (await app.config.values())["prices"]
     out = []
     for provider in await app.services.models.catalog(fresh=fresh):
-        models = [{"id": spec, "name": spec.partition(":")[2], "price": _price(spec, custom)} for spec in provider["models"]]
-        out.append(provider | {"models": models})
+        out.append(provider | {"models": [model | {"price": _price(model["id"], custom)} for model in provider["models"]]})
     return out
 
 

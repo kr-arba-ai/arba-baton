@@ -2,7 +2,10 @@
 
 export type RunStatus = "queued" | "running" | "waiting" | "paused" | "done" | "failed" | "cancelled";
 export type StepStatus = "pending" | "running" | "done" | "failed" | "skipped" | "cancelled";
-export type Effort = "" | "low" | "medium" | "high" | "xhigh" | "max";
+/** 모델이 답하기 전에 생각하는 정도. 얕은 것부터 */
+export type Level = "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
+/** 빈 글은 고르지 않았다는 뜻이다. 모델에 정해 둔 대로 한다 */
+export type Effort = "" | Level;
 export type ApprovalMode = "all" | "risky" | "none";
 
 export interface RunOptions {
@@ -159,6 +162,7 @@ export interface CallRow {
   node: string;
   role: string;
   model: string;
+  effort: Effort;
   status: "ok" | "error" | "cancelled";
   error: string;
   input_tokens: number;
@@ -257,6 +261,16 @@ export interface Memory {
   at: string;
 }
 
+export interface Model {
+  id: string;
+  name: string;
+  /** 고를 수 있는 정도. 비어 있으면 고를 수 없는 모델이다 */
+  efforts: Level[];
+  /** 고르지 않았을 때의 정도. 제공자가 알려 주지 않으면 빈 글 */
+  effort: Effort;
+  price: { input: number; output: number } | null;
+}
+
 export interface Provider {
   id: string;
   name: string;
@@ -264,14 +278,15 @@ export interface Provider {
   ready: boolean;
   detail: string;
   web: boolean;
-  models: { id: string; name: string; price: { input: number; output: number } | null }[];
+  models: Model[];
 }
 
 export interface Settings {
   default_model: string;
   light_model: string;
   fallback_models: string[];
-  effort: Exclude<Effort, "">;
+  /** 모델마다 따로 정해 둔 생각하는 정도 */
+  efforts: Record<string, Level>;
   options: RunOptions;
   prices: Record<string, { input: number; output: number; cache_read?: number | null }>;
   about: { schema: string; data_dir: string; embedding_model: string; vector: boolean; version: string };

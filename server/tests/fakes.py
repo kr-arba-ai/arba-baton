@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import uuid
-from collections.abc import AsyncIterator, Callable, Sequence
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -130,12 +130,20 @@ class FakeModels:
     def __init__(self, script: Script, backup: Script | None = None):
         self.model = FakeModel(script=script, metadata={SPEC: "demo:fake"})
         self.backup = FakeModel(script=backup or script, metadata={SPEC: "demo:backup"})
+        self.asked: list[tuple[str, str, bool]] = []  # 고른 모델, 생각하는 정도, 가벼운 일인지
 
-    def get(self, spec: str, effort: str = "") -> FakeModel:
+    async def catalog(self) -> list[dict[str, Any]]:
+        return []
+
+    def get(self, spec: str, effort: str = "", *, light: bool = False) -> FakeModel:
+        self.asked.append((spec, effort, light))
         return self.backup if spec == "demo:backup" else self.model
 
     def light(self, spec: str, chosen: str) -> str:
         return chosen
+
+    def backups(self, spec: str, chosen: Sequence[str]) -> tuple[str, ...]:
+        return tuple(chosen)
 
     def web_tools(self, spec: str) -> list[dict[str, Any]]:
         return []
@@ -163,7 +171,15 @@ class FakeKnowledge:
         return []
 
 
-def make_context(script: Script, folder: Path, *, approvals: Any = None, backup: Script | None = None, **options: Any) -> RunContext:
+def make_context(
+    script: Script,
+    folder: Path,
+    *,
+    approvals: Any = None,
+    backup: Script | None = None,
+    efforts: Mapping[str, str] | None = None,
+    **options: Any,
+) -> RunContext:
     return RunContext(
         run_id=f"run_{uuid.uuid4().hex[:8]}",
         options=RunOptions(**{"approval": "none", **options}),
@@ -176,4 +192,5 @@ def make_context(script: Script, folder: Path, *, approvals: Any = None, backup:
         model="demo:fake",
         light_model="demo:fake",
         fallback_models=("demo:backup",) if backup else (),
+        efforts=efforts or {},
     )

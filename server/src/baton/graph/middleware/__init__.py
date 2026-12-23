@@ -31,7 +31,7 @@ MAX_MODEL_CALLS = 60  # 에이전트 한 번 실행에서. 끝나지 않는 반�
 
 
 def stack(context: RunContext, model: BaseChatModel, *, web: bool) -> list[AgentMiddleware[Any, Any, Any]]:
-    fallbacks = [context.services.models.get(spec) for spec in context.fallback_models]
+    fallbacks = [context.services.models.get(spec, context.effort(spec)) for spec in context.fallback_models]
     return [
         ModelCallLimitMiddleware(run_limit=MAX_MODEL_CALLS, exit_behavior="error"),
         summarization(context, model),

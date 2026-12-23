@@ -16,8 +16,10 @@ if sys.argv[1:] == ["login", "status"]:
     print("Not logged in" if gone else "Logged in using ChatGPT")
     sys.exit(1 if gone else 0)
 if sys.argv[1:] == ["debug", "models"]:
-    shown = {"gpt-6-luna": "list", "gpt-6.2-sol": "list", "inner-model": "hide"}
-    out(models=[{"slug": slug, "visibility": how, "tool_mode": "code"} for slug, how in shown.items()])
+    levels = [{"effort": effort, "description": ""} for effort in ("low", "medium", "high", "xhigh", "ultra")]
+    luna = {"slug": "gpt-6-luna", "visibility": "list", "supported_reasoning_levels": levels, "default_reasoning_level": "medium"}
+    sol, inner = luna | {"slug": "gpt-6.2-sol", "default_reasoning_level": "low"}, {"slug": "inner-model", "visibility": "hide"}
+    out(models=[model | {"tool_mode": "code"} for model in (luna, sol, inner)])
     sys.exit()
 
 

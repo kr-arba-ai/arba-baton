@@ -7,7 +7,8 @@
 
 - 도구를 한 번에 하나씩만 부르고, 그림은 받지 못한다.
 - 10KB가 넘는 도구 결과는 가운데를 잘라 낸다. 그래서 긴 결과는 쪽을 나눠 주고, 나머지를 읽는 도구(`read_rest`)를 함께 준다.
-- 대화를 늘 저장한다. 사용자의 대화 목록이 어지러워지지 않게, 바톤이 만든 대화는 끝나면 그 번호만 골라 지운다.
+- 대화를 늘 저장한다. 사용자의 대화 목록이 어지러워지지 않게, 바톤이 만든 대화는 끝나면 그 번호만 골라 지운다. 그래도
+  CLI가 남기는 작은 기록 폴더(`~/.gemini/antigravity-cli/brain/<번호>`)는 그대로 있다. 사용자의 폴더라 바톤이 손대지 않는다.
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ import mcp_types as types
 import orjson
 from langchain_core.exceptions import ModelError
 
+from baton.domain.effort import LEVELS, Efforts
 from baton.llm.cli.bridge import SERVER_NAME, Endpoint, ToolBridge, ToolResult
 from baton.llm.cli.chat import ChatCli
 from baton.llm.cli.errors import Cli, CliExited, classify
@@ -33,7 +35,6 @@ from baton.llm.cli.process import CliProcess, find_cli, run_once
 from baton.llm.cli.session import (
     CallDelta,
     Event,
-    Look,
     Retrying,
     ServerTool,
     Session,
@@ -44,12 +45,14 @@ from baton.llm.cli.session import (
     Waiting,
 )
 from baton.llm.cli.transcript import Part
+from baton.llm.look import Look, ModelInfo
 
 ANTIGRAVITY = Cli("Antigravity", "Antigravity", "agy login", "BATON_ANTIGRAVITY_PATH")
 WEB = {"web_search": "search_web"}
 FINISH = "finish"  # 정한 모양(JSON)으로 답을 내는 도구
 MINE = f"mcp_{SERVER_NAME}_"  # 이 앱이 준 도구의 이름 앞에 CLI가 붙이는 글자
 ID_FILE = "conversation"
+SLUG = re.compile(rf"(.+?)(?:-({'|'.join(LEVELS)}))?")  # 모델 목록은 이름 끝에 생각하는 정도를 붙여 나온다. 예: gemini-helium-low
 NO_IMAGE = "(그림이 하나 있었지만 이 모델에는 그림을 전할 수 없어 뺐다.)"
 
 AGENT = """---
@@ -108,9 +111,12 @@ class AntigravityDriver:
 
     def look(self) -> Look:
         _, text = run_once([find_cli(ANTIGRAVITY, self.path), "models"])
-        slugs = [line.split("\t")[0] for line in text.splitlines() if "\t" in line]
-        # 이름 끝에 생각의 깊이가 붙어 나온다(gemini-helium-low). 깊이는 따로 정하므로 떼고 하나로 합친다
-        models = list(dict.fromkeys(re.sub(r"-(none|low|medium|high|xhigh)$", "", slug) for slug in slugs))
+        found: dict[str, list[str]] = {}
+        for line in text.splitlines():
+            if "\t" in line and (slug := SLUG.fullmatch(line.split("\t")[0])):
+                found.setdefault(slug[1], []).append(slug[2] or "")
+        # 모델마다 첫 줄이 기본 단계다. 단계 없이 켜면 CLI가 그것을 쓴다
+        models = tuple(ModelInfo(name, Efforts.of(levels, levels[0])) for name, levels in found.items())
         return Look(True, "로그인됨", models) if models else Look(False, "로그인 필요")
 
     async def close(self) -> None:
@@ -215,11 +221,12 @@ class AntigravitySession(Session):
             "--output-format", "stream-json",
             "--agent", "baton",
             "--model", config.model,
-            "--effort", {"": "medium", "max": "xhigh"}.get(config.effort, config.effort),
             "--settings", str(folder / "settings.json"),
             "--no-server",
             "--disable-slash-commands",
         ]  # fmt: skip
+        if config.effort:
+            argv += ["--effort", config.effort]
         if config.schema:
             (folder / "schema.json").write_bytes(orjson.dumps(config.schema))
             argv += ["--json-schema", str(folder / "schema.json")]

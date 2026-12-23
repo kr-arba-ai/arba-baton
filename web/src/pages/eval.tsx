@@ -5,10 +5,11 @@ import { Link, useNavigate, useParams } from "react-router";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { ago, dateTime, duration, modelName, money, percent } from "@/lib/format";
-import { useTitle } from "@/lib/hooks";
+import { useSettings, useTitle } from "@/lib/hooks";
 import type { EvalCase, EvalResult, EvalRun, RunOptions } from "@/lib/types";
 import { describeCheck, SetEditor } from "@/parts/eval-editor";
-import { ModelMenu, OptionFields, useSettings } from "@/parts/options";
+import { effortLabel, ModelMenu } from "@/parts/model";
+import { OptionFields } from "@/parts/options";
 import { StepMark } from "@/parts/status";
 import { Button, IconButton } from "@/ui/button";
 import { Card, Empty, Loading, Page, PageHeader, Problem } from "@/ui/display";
@@ -170,6 +171,9 @@ export function Component() {
   );
 }
 
+/** 문제를 푼 모델. 생각하는 정도를 따로 골랐으면 함께 적어, 같은 모델의 정도끼리 견줄 수 있게 한다. */
+const solver = ({ model, options }: EvalRun) => modelName(model) + (options.effort && ` · 생각 ${effortLabel(options.effort)}`);
+
 const finished = (results: EvalResult[]) => results.filter((r) => r.status !== "pending" && r.status !== "running");
 const rate = (results: EvalResult[]) => {
   const ended = finished(results);
@@ -205,17 +209,12 @@ function RunHead({
           )}
         </p>
         <p className="truncate font-medium text-sm" title={run.label}>
-          {run.label || modelName(run.model)}
+          {run.label || solver(run)}
         </p>
         <p className="tabular text-ink-3 text-xs" title={dateTime(run.created_at)}>
           {running
             ? `${finished(run.results).length}/${run.results.length} 푸는 중`
-            : [
-                run.label && modelName(run.model),
-                run.status === "cancelled" && "멈춤",
-                cost > 0 && money(cost),
-                ago(run.created_at),
-              ]
+            : [run.label && solver(run), run.status === "cancelled" && "멈춤", cost > 0 && money(cost), ago(run.created_at)]
                 .filter(Boolean)
                 .join(" · ")}
         </p>
@@ -266,12 +265,7 @@ function Outcome({ results }: { results: EvalResult[] }) {
 function ResultDialog({ run, item, onClose }: { run: EvalRun; item: EvalCase; onClose: () => void }) {
   const results = run.results.filter((r) => r.case_id === item.id);
   return (
-    <Dialog
-      open
-      onClose={onClose}
-      title={item.name}
-      description={`${run.label || modelName(run.model)} · ${dateTime(run.created_at)}`}
-    >
+    <Dialog open onClose={onClose} title={item.name} description={`${run.label || solver(run)} · ${dateTime(run.created_at)}`}>
       <p className="whitespace-pre-wrap rounded-lg bg-sunken px-4 py-3 text-sm">{item.goal}</p>
       <div className="mt-5 space-y-5">
         {results.map((result) => (
@@ -359,11 +353,7 @@ function StartDialog({
         <div className="flex items-center justify-between gap-4 text-sm">
           <span className="font-medium">모델</span>
           <span className="rounded-md border border-line-strong/80">
-            <ModelMenu
-              value={options.model}
-              fallback={settings.default_model}
-              onChange={(model) => setChosen({ ...options, model })}
-            />
+            <ModelMenu value={options} fallback={settings.default_model} onChange={setChosen} />
           </span>
         </div>
         <div className="flex items-center justify-between gap-4 text-sm">
@@ -384,7 +374,7 @@ function StartDialog({
         <details className="rounded-lg border border-line px-4 py-3">
           <summary className="cursor-pointer font-medium text-sm">다른 선택</summary>
           <div className="mt-3">
-            <OptionFields value={options} onChange={setChosen} effort={settings.effort} />
+            <OptionFields value={options} onChange={setChosen} />
           </div>
         </details>
       </div>

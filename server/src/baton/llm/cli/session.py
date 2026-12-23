@@ -10,7 +10,7 @@ import hashlib
 import time
 from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Protocol
 
 import mcp_types as types
@@ -18,6 +18,7 @@ import orjson
 
 from baton.llm.cli.bridge import ToolResult
 from baton.llm.cli.transcript import Part
+from baton.llm.look import Look
 
 
 @dataclass(frozen=True)
@@ -169,15 +170,6 @@ class Waiting:
 
 
 # ── CLI ──────────────────────────────────────────────────────
-
-
-@dataclass(frozen=True)
-class Look:
-    """CLI를 지금 쓸 수 있는지와 고를 수 있는 모델."""
-
-    ready: bool
-    detail: str
-    models: list[str] = field(default_factory=list)
 
 
 class Driver(Protocol):

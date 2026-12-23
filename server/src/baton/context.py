@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
 from langchain.tools import ToolRuntime
@@ -60,11 +60,15 @@ class RunContext:
     model: str  # 이 작업의 기본 모델. 에이전트에 따로 정한 모델이 있으면 그것이 우선이다
     light_model: str  # 결과 확인, 요약처럼 가벼운 일에 쓰는 모델
     fallback_models: tuple[str, ...] = ()
-    effort: str = "medium"
+    efforts: Mapping[str, str] = field(default_factory=dict)  # 설정에서 모델마다 정해 둔 생각하는 정도
     step_id: str | None = None
 
     def for_step(self, step_id: str) -> RunContext:
         return replace(self, step_id=step_id)
+
+    def effort(self, spec: str) -> str:
+        """그 모델이 생각할 정도. 작업에서 고른 정도는 함께 고른 모델의 것이라 다른 모델에는 쓰지 않는다. 빈 값이면 모델의 기본이다."""
+        return (self.options.effort if spec == self.model else "") or self.efforts.get(spec, "")
 
 
 # 도구 함수의 `runtime` 매개변수에 붙이는 타입. 이 타입의 매개변수는 모델에게 보이지 않고 실행할 때 채워진다.

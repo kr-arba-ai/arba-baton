@@ -4,11 +4,11 @@ import { useState } from "react";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { modelName } from "@/lib/format";
-import { useTitle } from "@/lib/hooks";
+import { useModels, useSettings, useTitle } from "@/lib/hooks";
 import type { Agent, Effort, Team } from "@/lib/types";
 import { AgentMark, useTeam } from "@/parts/agent";
 import { McpServers } from "@/parts/mcp";
-import { EFFORTS, effortLabel, useModels, useSettings } from "@/parts/options";
+import { effortLabel, levelsOf, modelOf } from "@/parts/model";
 import { Button } from "@/ui/button";
 import { Badge, Loading, Page, PageHeader, Problem } from "@/ui/display";
 import { Field, Input, Segmented, Select, Switch, Textarea } from "@/ui/form";
@@ -171,6 +171,8 @@ function Editor({ agent, team, onClose }: { agent: Agent; team: Team; onClose: (
   const models = providers.flatMap((p) => p.models.map((m) => ({ value: m.id, label: modelName(m.id), hint: p.name })));
   if (draft.model && !models.some((m) => m.value === draft.model))
     models.push({ value: draft.model, label: modelName(draft.model), hint: "지금 연결되지 않은 모델" });
+  const model = modelOf(draft.model, providers);
+  const usual = settings?.efforts[model.id] || model.effort;
   return (
     <Dialog
       open
@@ -241,18 +243,28 @@ function Editor({ agent, team, onClose }: { agent: Agent; team: Team; onClose: (
             <Select
               label="모델"
               value={draft.model}
-              onChange={(model) => set({ model })}
+              onChange={(next) => {
+                const kept = levelsOf(modelOf(next, providers)).some((e) => e.value === draft.effort);
+                set({ model: next, effort: kept ? draft.effort : "" });
+              }}
               choices={[{ value: "", label: "작업에서 고른 모델", hint: "작업마다 다를 수 있습니다" }, ...models]}
             />
           </Field>
-          <Field label="생각하는 정도">
-            <Select
-              label="생각하는 정도"
-              value={draft.effort}
-              onChange={(effort: Effort) => set({ effort })}
-              choices={[{ value: "" as Effort, label: `기본 (${effortLabel(settings?.effort ?? "medium")})` }, ...EFFORTS]}
-            />
-          </Field>
+          {model.efforts.length > 0 && (
+            <Field label="생각하는 정도" hint={draft.model ? undefined : "작업에서 고른 모델에 없으면 가장 가까운 정도로 합니다"}>
+              <Select
+                label="생각하는 정도"
+                value={draft.effort}
+                onChange={(effort: Effort) => set({ effort })}
+                choices={[
+                  draft.model
+                    ? { value: "", label: `기본${usual && ` (${effortLabel(usual)})`}`, hint: "모델에 정해 둔 대로" }
+                    : { value: "", label: "작업에서 고른 대로" },
+                  ...levelsOf(model),
+                ]}
+              />
+            </Field>
+          )}
           {!draft.staff && (
             <fieldset>
               <legend className="mb-1 font-medium text-sm">쓸 수 있는 도구</legend>

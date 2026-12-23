@@ -52,8 +52,7 @@ async def run_agent(
     `callbacks`는 그래프 밖에서 부를 때(평가의 채점)만 준다. 노드 안에서는 바깥 그래프의 추적이 저절로 이어진다.
     """
     spec = context.light_model if light else agent.model or context.model
-    effort = "low" if light else agent.effort or context.effort
-    model = context.services.models.get(spec, effort)
+    model = context.services.models.get(spec, agent.effort or context.effort(spec), light=light)
     names = agent.tools if tools is None else tools
     graph = create_agent(
         model,

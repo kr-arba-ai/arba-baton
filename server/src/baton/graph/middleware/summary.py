@@ -26,7 +26,7 @@ PROMPT = """아래는 일하던 에이전트의 대화 앞부분이다. 이 부�
 
 
 def summarization(context: RunContext, model: BaseChatModel) -> SummarizationMiddleware[AgentState[Any], RunContext]:
-    light = context.services.models.get(context.light_model, "low")
+    light = context.services.models.get(context.light_model, light=True)
 
     async def summarize(messages: list[AnyMessage]) -> str:
         text = context.vault.mask(get_buffer_string(messages, format="xml"))

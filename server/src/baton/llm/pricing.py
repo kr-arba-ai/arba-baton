@@ -67,7 +67,7 @@ PRICES: dict[str, Price] = {
     "gemini-helium": Price(1.5, 7.5, 0.075),
 }
 FREE = Price(0, 0, 0)
-FREE_PROVIDERS = {"ollama", "demo"}
+FREE_PROVIDERS = {"strata", "ollama", "demo"}
 
 _DATE = re.compile(r"-\d{8}$")
 

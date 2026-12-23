@@ -21,12 +21,14 @@ from typing import Any
 import orjson
 from langchain_core.exceptions import ModelError
 
+from baton.domain.effort import Efforts
 from baton.llm.cli.bridge import ToolResult
 from baton.llm.cli.chat import ChatCli
 from baton.llm.cli.errors import Cli, CliExited, Kind, classify, failure
 from baton.llm.cli.process import CliProcess, find_cli, run_once
-from baton.llm.cli.session import CallDelta, Event, Look, Retrying, ServerTool, Session, SessionConfig, Text, TurnEnd, Usage
+from baton.llm.cli.session import CallDelta, Event, Retrying, ServerTool, Session, SessionConfig, Text, TurnEnd, Usage
 from baton.llm.cli.transcript import Part
+from baton.llm.look import Look, ModelInfo
 
 log = logging.getLogger(__name__)
 
@@ -109,7 +111,7 @@ class CodexDriver:
         code, text = run_once([cli, "login", "status"])
         if code != 0:
             return Look(False, "로그인 필요" if code > 0 else "로그인 상태를 확인하지 못함")
-        models = [m["slug"] for m in _catalog(cli) if m.get("visibility") == "list"]
+        models = tuple(ModelInfo(m["slug"], _efforts(m)) for m in _catalog(cli) if m.get("visibility") == "list")
         return Look(True, "ChatGPT 로그인됨" if "ChatGPT" in text else "API 키로 로그인됨", models)
 
     async def close(self) -> None:
@@ -351,6 +353,12 @@ def _catalog(cli: str) -> list[dict[str, Any]]:
     with contextlib.suppress(orjson.JSONDecodeError, KeyError, TypeError):
         return list(orjson.loads(text)["models"])
     return []
+
+
+def _efforts(model: Mapping[str, Any]) -> Efforts:
+    """`ultra`, `persistent`처럼 깊이가 아니라 일하는 방식을 바꾸는 것은 `Efforts`가 모르는 이름이라 저절로 빠진다."""
+    levels = [level["effort"] for level in model.get("supported_reasoning_levels") or []]
+    return Efforts.of(levels, model.get("default_reasoning_level"))
 
 
 def _write_catalog(cli: str, path: Path) -> None:

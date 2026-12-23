@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 
 from baton import procs
+from baton.domain.effort import Efforts
 from baton.domain.plan import StepSpec, arrange, next_steps
 from baton.domain.policy import judge_command, judge_external
 from baton.guard.vault import Vault
@@ -24,6 +25,32 @@ def step(id: str, *after: str, **more: Any) -> StepSpec:
     return StepSpec(
         **{"id": id, "title": id, "role": "developer", "instruction": "해라", "after": list(after), "outputs": [], "done_when": "", **more}
     )
+
+
+# 생각하는 정도 ---------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("levels", "default", "wanted", "fitted"),
+    [
+        ("low medium high", "medium", "", "medium"),
+        ("low medium high", "medium", "high", "high"),
+        ("low medium high", "medium", "max", "high"),
+        ("low medium high max", "high", "xhigh", "high"),  # 똑같이 가까우면 기본 단계 쪽
+        ("none low high xhigh", "", "medium", "high"),  # 기본을 모르면 깊은 쪽
+        ("none low high xhigh", "", "", ""),
+        ("none low high xhigh", "", "none", "none"),
+        ("none low high xhigh", "", "minimal", "low"),  # 생각하라고 했는데 끄지는 않는다
+        ("low medium high", "medium", "none", "low"),
+        ("", "", "high", ""),
+    ],
+)
+def test_the_nearest_level_is_used(levels: str, default: str, wanted: str, fitted: str) -> None:
+    assert Efforts.of(levels.split(), default).fit(wanted) == fitted
+
+
+def test_levels_we_do_not_know_are_left_out() -> None:
+    assert Efforts.of(["ultra", "high", "low"], "ultra") == Efforts(("low", "high"), "")
 
 
 # 계획 ------------------------------------------------------------

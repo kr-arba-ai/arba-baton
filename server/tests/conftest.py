@@ -41,5 +41,7 @@ async def settings(tmp_path: Path) -> AsyncIterator[Settings]:
             claude_path="no-such-program",
             codex_path="no-such-program",
             antigravity_path="no-such-program",
+            strata_base_url="http://127.0.0.1:9",
+            ollama_base_url="http://127.0.0.1:9",
         )
         await conn.execute(f'drop schema if exists "{schema}" cascade')

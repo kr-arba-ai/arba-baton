@@ -66,7 +66,7 @@ class Rig:
         return self.models.get(f"{self.provider}:{MODELS[self.provider]}", "low")
 
     def log(self, kind: str) -> list[Any]:
-        """가짜 CLI가 남긴 기록 가운데 한 가지."""
+        """가짜 CLI가 남긴 기록 가운데 한 가지. 프로세스마다 파일이 하나라서, 프로세스끼리의 차례는 뒤섞일 수 있다."""
         entries = [json.loads(line) for file in (self.folder / "log").iterdir() for line in file.read_text("utf-8").splitlines()]
         return [entry[kind] for entry in entries if kind in entry]
 
@@ -90,6 +90,7 @@ async def rig(request: pytest.FixtureRequest, tmp_path: Path, monkeypatch: pytes
         codex_path=script(tmp_path, "codex"),
         antigravity_path=script(tmp_path, "agy"),
         cli_max_sessions=2,
+        strata_base_url="http://127.0.0.1:9",
         ollama_base_url="http://127.0.0.1:9",
     )
     rig = Rig(request.param, ModelRegistry(settings), tmp_path)
@@ -191,8 +192,9 @@ async def test_shows_what_can_be_used(rig: Rig, monkeypatch: pytest.MonkeyPatch)
         return next(p for p in await rig.models.catalog(fresh=True) if p["id"] == rig.provider)
 
     found, spec = await look(), f"{rig.provider}:{MODELS[rig.provider]}"
-    assert found["ready"] and spec in found["models"] and "로그인됨" in found["detail"]
-    assert len(set(found["models"])) == len(found["models"]) and f"{rig.provider}:inner-model" not in found["models"]
+    names = [model["id"] for model in found["models"]]
+    assert found["ready"] and spec in names and "로그인됨" in found["detail"]
+    assert len(set(names)) == len(names) and f"{rig.provider}:inner-model" not in names
 
     # 가벼운 일은 같은 회사의 가벼운 모델이 한다. 작업의 내용이 다른 회사로 넘어가면 안 된다
     assert rig.models.light(f"{rig.provider}:big", "demo:team") == spec
@@ -201,6 +203,21 @@ async def test_shows_what_can_be_used(rig: Rig, monkeypatch: pytest.MonkeyPatch)
 
     monkeypatch.setenv("FAKE_LOGGED_OUT", "1")
     assert (await look())["detail"] == "로그인 필요"
+
+
+async def test_thinks_as_deep_as_the_model_can(rig: Rig) -> None:
+    providers = await rig.models.catalog()
+    models = {m["name"]: (m["efforts"], m["effort"]) for p in providers if p["id"] == rig.provider for m in p["models"]}
+    name, levels, default, wanted, sent = {
+        "claude-code": ("claude-opus-5-6", ["low", "medium", "high", "xhigh", "max"], "medium", "minimal", "low"),
+        "codex": ("gpt-6.2-sol", ["low", "medium", "high", "xhigh"], "low", "max", "xhigh"),
+        "antigravity": ("gemini-helium", ["low", "high"], "high", "medium", "high"),
+    }[rig.provider]
+    assert models[name] == (levels, default)
+    spec = f"{rig.provider}:{name}"
+    for effort in ("", wanted):
+        await rig.models.get(spec, effort).ainvoke(effort or "안녕")
+    assert sorted(o["effort"] for o in rig.log("opened")) == sorted([default, sent])
 
 
 # Codex ---------------------------------------------------------------

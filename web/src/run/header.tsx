@@ -5,7 +5,7 @@ import { Link, useNavigate } from "react-router";
 import { api } from "@/lib/api";
 import { between, duration, modelName, money, tokens } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
-import { effortLabel } from "@/parts/options";
+import { effortLabel } from "@/parts/model";
 import { RunBadge, shownStatus } from "@/parts/status";
 import { Button, IconButton } from "@/ui/button";
 import { Menu, MenuItem, MenuLine, Tip, useConfirm } from "@/ui/overlay";

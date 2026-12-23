@@ -54,7 +54,7 @@ export function ago(iso: string, now = Date.now()): string {
 export const dateTime = (iso: string) => full.format(new Date(iso));
 export const clock = (iso: string) => clockTime.format(new Date(iso));
 
-/** `claude-code:claude-opus-5-6` → `Claude Opus 5.6`, `codex:gpt-6-luna` → `GPT-6 Luna` */
+/** `claude-code:claude-opus-5-6` → `Claude Opus 5.6`, `strata:qwen4-35b-a3b-ud-q4_k_xl` → `Qwen4 35B A3B` */
 export function modelName(spec: string): string {
   if (!spec) return "";
   if (spec.startsWith("demo:")) return "데모 모델";
@@ -65,6 +65,9 @@ export function modelName(spec: string): string {
   if (gpt) return `GPT-${gpt[1]}${words(gpt[2])}`;
   const gemini = name.match(/^gemini((?:-[a-z\d.]+)+)$/);
   if (gemini) return `Gemini${words(gemini[1])}`;
+  // 로컬 모델은 파일 이름이 그대로 온다. 뒤에 붙은 압축 방식은 떼고 크기를 대문자로 쓴다
+  const local = name.match(/^([a-z][a-z\d.]*(?:-[a-z\d.]+)*?)(?:-ud)?-i?q\d\w*$/);
+  if (local) return words(local[1]).replace(/\b[A-Z]?\d+b\b/g, (size) => size.toUpperCase());
   return name;
 }
 

@@ -21,7 +21,6 @@ from baton.llm.cli.process import CliProcess, find_cli, run_once
 from baton.llm.cli.session import (
     CallDelta,
     Event,
-    Look,
     Retrying,
     ServerTool,
     Session,
@@ -33,6 +32,7 @@ from baton.llm.cli.session import (
     Waiting,
 )
 from baton.llm.cli.transcript import Part
+from baton.llm.look import Look
 
 CLAUDE = Cli("Claude Code", "Claude", "claude auth login", "BATON_CLAUDE_PATH")
 WEB = {"web_search": "WebSearch", "web_fetch": "WebFetch"}

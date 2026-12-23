@@ -408,7 +408,8 @@ class RunManager:
         """그래프에 넘길 문맥과, 모델 호출을 기록하는 콜백."""
         active = active or Active(await self._recorder(run))
         options, values = RunOptions(**run["options"]), await self.config.values()
-        model, provider = run["model"], split_spec(run["model"])[0]
+        model, models = run["model"], self.services.models
+        await models.catalog()  # 모델마다 받는 생각의 단계를 알아야 한다. 이미 확인해 두었으면 바로 돌아온다
         context = RunContext(
             run_id=run["id"],
             options=options,
@@ -419,9 +420,9 @@ class RunManager:
             gate=active.gate,
             services=self.services,
             model=model,
-            light_model=self.services.models.light(model, values["light_model"]),
-            fallback_models=() if provider == "demo" else tuple(m for m in values["fallback_models"] if m != model),
-            effort=options.effort or values["effort"],
+            light_model=models.light(model, values["light_model"]),
+            fallback_models=models.backups(model, values["fallback_models"]),
+            efforts=values["efforts"],
         )
         return context, [Tracer(self.db, active.recorder, context.meter, values["prices"])]
 

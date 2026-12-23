@@ -256,3 +256,12 @@ async def test_backup_model_takes_over_only_when_the_model_fails(tmp_path: Path)
 
     with pytest.raises(KeyError):
         await run(bug, tmp_path, backup=lambda call: lead(answer="가려진다"))
+
+
+async def test_a_level_belongs_to_the_model_it_was_chosen_for(tmp_path: Path) -> None:
+    saved = {"demo:fake": "low", "demo:backup": "max"}
+    for chosen, used in {"": "low", "high": "high"}.items():
+        script = lambda call: lead(answer="답")  # noqa: E731
+        _, _, context = await run(script, tmp_path / used, backup=script, effort=chosen, efforts=saved)
+        asked = set(context.services.models.asked)
+        assert asked == {("demo:fake", used, False), ("demo:backup", "max", False), ("demo:fake", "", True)}

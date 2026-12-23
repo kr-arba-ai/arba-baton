@@ -52,7 +52,8 @@ async def test_demo_plan_can_be_sent_back(settings: Settings) -> None:
 async def test_demo_answers_directly(settings: Settings) -> None:
     settings.demo_delay = 0
     async with open_container(settings) as c:
-        run_id = await c.manager.create("너는 누구야?", RunOptions())
+        run_id = await c.manager.create("너는 누구야?", RunOptions(effort="max"))
         await c.manager.wait(run_id)
         run = await c.runs.get(run_id)
         assert run is not None and "데모 모델" in run["report"]
+        assert [call["effort"] for call in await c.runs.calls(run_id)] == ["high"], "모델에 있는 가장 가까운 정도로 부르고, 그것을 남긴다"

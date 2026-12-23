@@ -3,10 +3,11 @@ import { ArrowRight, ChartColumn, FileText, type LucideIcon, MonitorSmartphone, 
 import { useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { api } from "@/lib/api";
-import { useSaved, useTitle } from "@/lib/hooks";
+import { useModels, useSaved, useSettings, useTitle } from "@/lib/hooks";
 import type { RunOptions } from "@/lib/types";
 import { Composer } from "@/parts/composer";
-import { OptionBar, providerOf, useModels, useSettings } from "@/parts/options";
+import { providerOf } from "@/parts/model";
+import { OptionBar } from "@/parts/options";
 import { RunLine } from "@/parts/run-line";
 import { usePending, useRecentRuns } from "@/shell/shell";
 import { Button } from "@/ui/button";
@@ -51,7 +52,7 @@ export function Component() {
     <div className="h-full overflow-y-auto">
       <div className="mx-auto w-full max-w-3xl px-5 pt-[max(3rem,11dvh)] pb-16">
         <h1 className="mb-7 text-center font-bold text-3xl tracking-tight">무엇을 맡길까요?</h1>
-        <ModelNotice options={options} onDemo={() => options && setChosen({ ...options, model: "demo:team" })} />
+        <ModelNotice options={options} onDemo={() => options && setChosen({ ...options, model: "demo:team", effort: "" })} />
         <Composer
           inputRef={input}
           autoFocus

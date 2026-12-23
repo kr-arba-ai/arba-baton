@@ -1,14 +1,15 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, Bell, Check, Copy, ExternalLink, Plus, RefreshCw, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Bell, Check, ChevronRight, Copy, ExternalLink, Plus, RefreshCw, X } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { modelName, money } from "@/lib/format";
-import { useSaved, useTitle } from "@/lib/hooks";
+import { useModels, useSaved, useSettings, useTitle } from "@/lib/hooks";
 import { applyTheme, savedTheme, type Theme } from "@/lib/theme";
 import type { Provider, Settings } from "@/lib/types";
-import { APPROVALS, EFFORTS, OptionFields, useModels, useSettings } from "@/parts/options";
+import { EffortSelect, modelOf, priceText } from "@/parts/model";
+import { APPROVALS, OptionFields } from "@/parts/options";
 import { Button, IconButton } from "@/ui/button";
 import { Badge, Card, Loading, Page, PageHeader, Problem } from "@/ui/display";
 import { type Choice, Input, Segmented, Select, Switch } from "@/ui/form";
@@ -42,7 +43,7 @@ export function Component() {
       {!settings && !error && <Loading />}
       {settings && (
         <div className="space-y-9">
-          <Providers />
+          <Providers efforts={settings.efforts} onSave={save.mutate} />
           <Models settings={settings} providers={providers ?? []} onSave={save.mutate} />
           <Section title="새 작업의 기본값" hint="작업을 맡길 때 입력창 아래에서 그때그때 바꿀 수 있습니다.">
             <Card className="p-5">
@@ -55,7 +56,7 @@ export function Component() {
                   choices={APPROVALS.map(({ value, label }) => ({ value, label }))}
                 />
               </Row>
-              <OptionFields value={settings.options} effort={settings.effort} onChange={(options) => save.mutate({ options })} />
+              <OptionFields value={settings.options} onChange={(options) => save.mutate({ options })} />
             </Card>
           </Section>
           <Prices prices={settings.prices} providers={providers ?? []} onSave={(prices) => save.mutate({ prices })} />
@@ -100,7 +101,8 @@ const Row = ({ label, hint, children }: { label: string; hint?: ReactNode; child
   </div>
 );
 
-function Providers() {
+/** 제공자를 펼치면 그 모델들이 보인다. 생각하는 정도는 모델마다 고를 수 있는 단계가 달라서 하나씩 정한다. */
+function Providers({ efforts, onSave }: { efforts: Settings["efforts"]; onSave: (values: Values) => void }) {
   const queries = useQueryClient();
   const { data: providers, error } = useModels();
   const again = useMutation({
@@ -110,7 +112,7 @@ function Providers() {
   return (
     <Section
       title="모델 연결"
-      hint="API 키는 이 PC의 .env 파일에 적습니다. 화면이나 DB에는 저장하지 않습니다."
+      hint="API 키는 이 PC의 .env 파일에 적습니다. 화면이나 DB에는 저장하지 않습니다. 펼치면 모델마다 생각하는 정도를 정할 수 있습니다."
       action={
         <Button size="sm" icon={<RefreshCw />} busy={again.isPending} onClick={() => again.mutate()}>
           다시 확인
@@ -119,42 +121,70 @@ function Providers() {
     >
       {error && <Problem error={error} />}
       <Card className="divide-y divide-line">
-        {providers?.map((p) => (
-          <div key={p.id} className="flex items-center gap-4 px-5 py-3">
-            <span
-              className={cn(
-                "flex size-6 shrink-0 items-center justify-center rounded-full [&_svg]:size-3.5",
-                p.ready ? "bg-green-soft text-green" : "bg-sunken text-ink-3",
-              )}
-            >
-              {p.ready ? <Check strokeWidth={3} /> : <X strokeWidth={2.5} />}
-            </span>
-            <div className="min-w-0 flex-1 text-sm">
-              <p className="font-medium">{p.name}</p>
-              <p className="truncate text-ink-3 text-xs" title={p.detail}>
-                {p.ready ? p.detail || "연결됨" : p.detail || `필요한 것: ${p.needs}`}
-              </p>
+        {providers?.map((p) =>
+          p.ready && p.models.length ? (
+            <details key={p.id} className="group">
+              <summary className="flex cursor-pointer list-none items-center gap-4 px-5 py-3 hover:bg-hover [&::-webkit-details-marker]:hidden">
+                <ProviderState provider={p} />
+                <Badge>모델 {p.models.length}개</Badge>
+                <ChevronRight className="-ml-1.5 size-4 shrink-0 text-ink-3 transition-transform group-open:rotate-90" />
+              </summary>
+              <ul className="border-line border-t bg-sunken/50 px-5 py-1.5 sm:pl-15">
+                {p.models.map((m) => (
+                  <li key={m.id} className="flex min-h-11 items-center gap-4 py-1 text-sm">
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-medium">{modelName(m.id)}</p>
+                      <p className="text-ink-3 text-xs">{priceText(m)}</p>
+                    </div>
+                    {m.efforts.length > 0 && (
+                      <EffortSelect
+                        label={`${modelName(m.id)} 생각하는 정도`}
+                        className="w-36 shrink-0"
+                        model={m}
+                        efforts={efforts}
+                        onChange={(next) => onSave({ efforts: next })}
+                      />
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          ) : (
+            <div key={p.id} className="flex items-center gap-4 px-5 py-3">
+              <ProviderState provider={p} />
             </div>
-            {p.ready && <Badge>모델 {p.models.length}개</Badge>}
-          </div>
-        )) ?? <Loading />}
+          ),
+        ) ?? <Loading />}
       </Card>
     </Section>
   );
 }
+
+const ProviderState = ({ provider: p }: { provider: Provider }) => (
+  <>
+    <span
+      className={cn(
+        "flex size-6 shrink-0 items-center justify-center rounded-full [&_svg]:size-3.5",
+        p.ready ? "bg-green-soft text-green" : "bg-sunken text-ink-3",
+      )}
+    >
+      {p.ready ? <Check strokeWidth={3} /> : <X strokeWidth={2.5} />}
+    </span>
+    <div className="min-w-0 flex-1 text-sm">
+      <p className="font-medium">{p.name}</p>
+      <p className={cn("text-ink-3 text-xs", p.ready && "truncate")} title={p.detail}>
+        {p.detail || (p.ready ? "연결됨" : `필요한 것: ${p.needs}`)}
+      </p>
+    </div>
+  </>
+);
 
 /** 준비된 제공자의 모델. 지금 고른 것이 목록에 없어도 사라지지 않게 더한다. */
 function modelChoices(providers: Provider[], chosen: string[]): Choice<string>[] {
   const choices: Choice<string>[] = providers
     .filter((p) => p.ready)
     .flatMap((p) =>
-      p.models.map((m) => ({
-        value: m.id,
-        label: modelName(m.id),
-        hint: [p.name, m.price && `100만 토큰에 읽기 ${money(m.price.input)}, 쓰기 ${money(m.price.output)}`]
-          .filter(Boolean)
-          .join(" · "),
-      })),
+      p.models.map((m) => ({ value: m.id, label: modelName(m.id), hint: [p.name, priceText(m)].filter(Boolean).join(" · ") })),
     );
   for (const spec of chosen)
     if (spec && !choices.some((c) => c.value === spec))
@@ -171,7 +201,8 @@ function Models({
   providers: Provider[];
   onSave: (values: Values) => void;
 }) {
-  const { default_model, light_model, fallback_models, effort } = settings;
+  const { default_model, light_model, fallback_models, efforts } = settings;
+  const model = modelOf(default_model, providers);
   const choices = modelChoices(providers, [default_model, light_model, ...fallback_models]);
   const rest = choices.filter((c) => !fallback_models.includes(c.value));
   const move = (from: number, to: number) => {
@@ -191,9 +222,20 @@ function Models({
             choices={choices}
           />
         </Row>
+        {model.efforts.length > 0 && (
+          <Row label="생각하는 정도" hint="높일수록 꼼꼼하고 느립니다. 다른 모델은 위의 ‘모델 연결’에서 펼쳐 정합니다">
+            <EffortSelect
+              label="생각하는 정도"
+              className="w-60"
+              model={model}
+              efforts={efforts}
+              onChange={(next) => onSave({ efforts: next })}
+            />
+          </Row>
+        )}
         <Row
           label="가벼운 모델"
-          hint="단계의 결과 확인, 긴 대화 줄이기, 평가 채점에 씁니다. 다른 회사 모델로 하는 작업에는 그 회사의 가벼운 모델을 씁니다"
+          hint="단계의 결과 확인, 긴 대화 줄이기, 평가 채점을 조금만 생각하고 합니다. 다른 회사 모델로 하는 작업에는 그 회사의 가벼운 모델을 씁니다"
         >
           <Select
             label="가벼운 모델"
@@ -203,16 +245,10 @@ function Models({
             choices={choices}
           />
         </Row>
-        <Row label="생각하는 정도" hint={EFFORTS.find((e) => e.value === effort)?.hint}>
-          <Select
-            label="생각하는 정도"
-            className="w-60"
-            value={effort}
-            onChange={(value) => onSave({ effort: value })}
-            choices={EFFORTS}
-          />
-        </Row>
-        <Row label="대신 쓸 모델" hint="기본 모델이 응답하지 않으면 위에서부터 차례로 넘어갑니다">
+        <Row
+          label="대신 쓸 모델"
+          hint="고른 모델이 답하지 않으면 위에서부터 차례로 넘어갑니다. 로컬 모델로 하던 작업은 다른 로컬 모델로만 넘어갑니다"
+        >
           <Select
             label="대신 쓸 모델 더하기"
             className="w-60"

@@ -5,7 +5,6 @@ from __future__ import annotations
 import os
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
 
 from dotenv import load_dotenv
 from pydantic import Field, SecretStr, field_validator
@@ -13,8 +12,6 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT = Path(os.environ.get("BATON_HOME") or Path(__file__).resolve().parents[3])
 ENV_FILE = ROOT / ".env"
-
-Effort = Literal["low", "medium", "high", "xhigh", "max"]
 
 
 class Settings(BaseSettings):
@@ -37,10 +34,11 @@ class Settings(BaseSettings):
     default_model: str = "claude-code:claude-opus-5-6"
     light_model: str = "claude-code:claude-haiku-5-5"
     fallback_models: str = ""
-    effort: Effort = "medium"
+    strata_base_url: str = "http://127.0.0.1:47831/v1"
+    strata_api_key: SecretStr = SecretStr("")
+    ollama_base_url: str = "http://127.0.0.1:11434"
     compatible_base_url: str = ""
     compatible_api_key: SecretStr = SecretStr("")
-    ollama_base_url: str = "http://127.0.0.1:11434"
 
     max_runs: int = Field(4, ge=1, le=32)  # 동시에 돌릴 작업 수. 승인을 기다리며 멈춘 작업은 세지 않는다
 
