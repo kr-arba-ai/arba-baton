@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from typing import Any
 
 import pytest
 from langchain_core.exceptions import ModelConnectionError
-from langchain_core.messages import ToolMessage
+from langchain_core.messages import AIMessage, ToolMessage
 
 from baton.config import Settings
 from baton.container import Container, open_container
@@ -466,6 +467,23 @@ async def test_following_misses_nothing(settings: Settings) -> None:
             expected = expected or numbers
             assert numbers == expected == list(range(1, len(numbers) + 1))
         assert any(e["kind"] == "delta" for e in await viewers[0])
+
+
+async def test_a_struggling_model_server_is_shown(settings: Settings) -> None:
+    def script(call: Call) -> Any:
+        return AIMessage(json.dumps(lead(answer="늦어서 미안"), ensure_ascii=False), additional_kwargs={"retries": 1})
+
+    async with app(settings, script) as c:
+        run_id = await c.manager.create("안녕", RunOptions(approval="none"))
+        seen = []
+        async with asyncio.timeout(15):
+            async for event in c.manager.follow(run_id, 0):
+                seen.append(event["kind"])
+                if event["kind"] == "run.status" and event["data"]["status"] == "done":
+                    break
+        assert "retrying" in seen, "답이 늦는 까닭을 화면에 알린다"
+        (call,) = await c.runs.calls(run_id)
+        assert call["first_token_ms"] >= 250, "다시 부른다는 소식을 첫 글자로 세지 않는다"
 
 
 async def test_deletes_all_traces(settings: Settings) -> None:

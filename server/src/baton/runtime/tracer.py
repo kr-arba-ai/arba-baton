@@ -48,8 +48,11 @@ class Tracer(AsyncCallbackHandler):
     ) -> None:
         self._open[run_id] = _Open(metadata or {}, _new_messages(messages[0]))
 
-    async def on_llm_new_token(self, token: Any, *, run_id: uuid.UUID, **_: Any) -> None:
+    async def on_llm_new_token(self, token: Any, *, chunk: Any = None, run_id: uuid.UUID, **_: Any) -> None:
         call = self._open.get(run_id)
+        message = getattr(chunk, "message", None)
+        if message is not None and message.additional_kwargs.get("retries"):
+            return  # 다시 부른다는 소식일 뿐 답이 온 것은 아니다
         if call and call.first_token is None:
             call.first_token = time.monotonic()
 

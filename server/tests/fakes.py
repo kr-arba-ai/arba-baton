@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import uuid
 from collections.abc import AsyncIterator, Callable, Sequence
@@ -86,6 +87,9 @@ class FakeModel(BaseChatModel):
         self, messages: list[BaseMessage], stop: Any = None, run_manager: AsyncCallbackManagerForLLMRun | None = None, **kwargs: Any
     ) -> AsyncIterator[ChatGenerationChunk]:
         answer = await self._answer(messages, kwargs)
+        if answer.additional_kwargs.get("retries"):  # 구독 CLI가 모델 서버를 다시 부르는 동안
+            yield ChatGenerationChunk(message=AIMessageChunk(content="", additional_kwargs={"retries": 1}))
+            await asyncio.sleep(0.3)
         text = answer.text
         for i in range(0, len(text), 20):
             yield ChatGenerationChunk(message=AIMessageChunk(content=text[i : i + 20]))

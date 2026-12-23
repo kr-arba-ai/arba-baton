@@ -46,7 +46,7 @@ flowchart TB
         mcp["langchain.mcp<br/>외부 MCP 서버"]
     end
     subgraph model["모델 · BaseChatModel"]
-        cli["ChatClaudeCode<br/>Claude Code 구독"]
+        cli["구독 CLI<br/>Claude Code · Codex · Antigravity"]
         init["init_chat_model<br/>Anthropic, OpenAI, Gemini, Ollama"]
     end
     db[("PostgreSQL<br/>체크포인트, Store,<br/>사건, 지식, 기록")]
@@ -256,14 +256,16 @@ sequenceDiagram
 | 제공자 | 쓰는 방법 |
 |---|---|
 | `claude-code` | 이 PC에 로그인된 Claude Code 구독. 직접 만든 `ChatClaudeCode` |
+| `codex` | 이 PC에 로그인된 Codex(ChatGPT 구독). 직접 만든 `ChatCodex` |
+| `antigravity` | 이 PC에 로그인된 Antigravity 구독. 직접 만든 `ChatAntigravity` |
 | `anthropic`, `openai`, `google_genai` | API 키. `init_chat_model` |
 | `ollama` | 이 PC의 로컬 모델 |
 | `compatible` | OpenAI 형식을 따르는 서버 |
 | `demo` | 키 없이 흐름을 체험하고 시험하는 가짜 모델 |
 
-### ChatClaudeCode
+### 구독 CLI
 
-Claude Code CLI는 스스로 도구를 실행하는 에이전트입니다. 그대로 쓰면 승인, 개인정보 처리, 기록이 모두 비켜 갑니다. 그래서 CLI에는 글쓰기와 도구 고르기만 시키고, 실행은 LangGraph가 합니다. (`llm/claude_code/`)
+Claude Code, Codex, Antigravity의 CLI는 스스로 도구를 실행하는 에이전트입니다. 그대로 쓰면 승인, 개인정보 처리, 기록이 모두 비켜 갑니다. 그래서 CLI에는 글쓰기와 도구 고르기만 시키고, 실행은 LangGraph가 합니다. 세 CLI의 다른 점은 `claude.py`, `codex.py`, `antigravity.py`에만 있고 나머지는 함께 씁니다. 아래는 Claude Code의 경우입니다. (`llm/cli/`)
 
 ```mermaid
 sequenceDiagram
@@ -284,9 +286,23 @@ sequenceDiagram
     M-->>P: 붙잡아 둔 호출에 답함
 ```
 
-LangChain은 부를 때마다 대화 전체를 보내고, CLI는 대화를 기억하는 프로세스입니다. 대화 내용의 지문으로 바로 앞까지를 이미 아는 프로세스를 찾아 새 입력만 주므로 프롬프트 캐시가 맞습니다. 아는 프로세스가 없으면(서버를 껐다 켠 뒤) 대화를 글로 옮겨 새로 시작합니다. 사용자의 CLAUDE.md, 메모리, 플러그인, 훅은 읽지 않게 합니다.
+LangChain은 부를 때마다 대화 전체를 보내고, CLI는 대화를 기억합니다. 대화 내용의 지문으로 바로 앞까지를 이미 아는 세션을 찾아 새 입력만 주므로 프롬프트 캐시가 맞습니다. 아는 세션이 없으면(서버를 껐다 켠 뒤) 대화를 글로 옮겨 새로 시작합니다.
 
-확인과 요약처럼 가벼운 일은 가벼운 모델이 합니다. 가벼운 모델이 다른 회사의 것이면 쓰지 않습니다. 로컬 모델로 돌리는 작업의 내용이 밖으로 나가면 안 되기 때문입니다.
+| | Claude Code | Codex | Antigravity |
+|---|---|---|---|
+| 주고받는 방식 | `claude -p`, stream-json | `codex app-server`, JSON-RPC | `agy`, stream-json |
+| 대화 하나 | 프로세스 하나 | 한 프로세스 안의 thread 하나 | 프로세스 하나와 폴더 하나 |
+| 도구 호출을 붙잡는 곳 | 로컬 MCP 다리 | `item/tool/call` 요청 | 로컬 MCP 다리 |
+| 한 번에 부르는 도구 | 여러 개 | 여러 개 | 하나 |
+| CLI가 스스로 하는 웹 | 검색, 페이지 읽기 | 검색 | 검색 |
+| 그림 | 받음 | 받음 | 받지 못함 |
+| 사용자 설정 | CLAUDE.md, 메모리, 플러그인, 훅을 읽지 않음 | 셸, 플러그인, 앱, MCP, 알림을 바톤의 대화에서만 끔 | 바톤의 폴더에 적은 에이전트와 권한만 씀 |
+
+Codex는 자기 도구와 연결된 앱의 설명을 늘 함께 보냅니다. 이 프로젝트를 만든 PC에서는 짧은 질문 하나의 입력이 4만 토큰을 넘었고, 바톤의 대화에서 끄자 수백 토큰으로 줄었습니다.
+
+Antigravity는 10KB가 넘는 도구 결과의 가운데를 잘라 냅니다. 그래서 긴 결과는 쪽을 나눠 주고 나머지를 읽는 도구를 함께 줍니다. 대화를 늘 저장하므로, 바톤이 만든 대화는 끝나면 그 번호만 골라 지웁니다. 모델 서버에 빈자리가 없으면(HTTP 503) CLI가 스스로 1분쯤 간격으로 다시 부릅니다. 그동안 화면에 다시 시도하는 중이라고 알립니다.
+
+확인과 요약처럼 가벼운 일은 가벼운 모델이 합니다. 설정에서 고른 가벼운 모델이 다른 회사의 것이면, 작업하는 모델과 같은 회사의 가벼운 모델(Codex는 `gpt-6-luna`, Antigravity는 `gemini-helium`)이 합니다. 그것도 없으면 하던 모델이 맡습니다. 로컬 모델로 돌리는 작업의 내용이 밖으로 나가면 안 되기 때문입니다.
 
 ## 지식 검색
 
@@ -371,4 +387,4 @@ PostgreSQL 하나에 전용 스키마(`baton`)를 만들어 모두 담습니다.
 - **서버 프로세스는 하나여야 합니다.** 여러 대로 늘리려면 작업을 나눠 갖는 잠금과, 프로세스 사이에 사건을 전하는 길이 필요합니다.
 - **명령을 컨테이너로 격리하지 않습니다.** 이 PC의 권한으로 실행됩니다. 명령 판단은 규칙이라 모든 위험을 알아보지는 못하므로, 처음 설정은 읽기만 하는 명령을 빼고 모두 묻습니다.
 - **임베딩은 색인 없이 모두 비교합니다.** 모델을 바꿔도 되게 차원을 정하지 않았습니다. 문서가 아주 많아지면 차원을 고정하고 HNSW 색인을 더해야 합니다.
-- **`ChatClaudeCode`는 CLI의 출력 형식에 기댑니다.** 형식이 바뀌면 고쳐야 합니다. 자기 PC에서 혼자 쓰는 용도이고, 여러 사람에게 제공하려면 API 키를 써야 합니다.
+- **구독 CLI 모델은 CLI의 입출력 형식에 기댑니다.** 형식이 바뀌면 고쳐야 합니다. 자기 PC에서 혼자 쓰는 용도이고, 여러 사람에게 제공하려면 API 키를 써야 합니다.
