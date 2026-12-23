@@ -33,6 +33,8 @@ def main() -> None:
         "BATON_LIGHT_MODEL": "demo:team",
         "BATON_DEMO_DELAY": "0.004",
         "BATON_CLAUDE_PATH": "no-such-program",  # 시험이 진짜 모델을 부르는 일은 없어야 한다
+        "BATON_CODEX_PATH": "no-such-program",
+        "BATON_ANTIGRAVITY_PATH": "no-such-program",
         "BATON_OLLAMA_BASE_URL": "http://127.0.0.1:9",
     }
     sys.argv[1:] = ["serve"]

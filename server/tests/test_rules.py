@@ -1,4 +1,4 @@
-"""모델도 DB도 필요 없는 규칙: 계획 검사, 명령 판단, 개인정보, 작업 폴더, 문서 나누기."""
+"""모델도 DB도 필요 없는 규칙: 계획 검사, 명령 판단, 개인정보, 작업 폴더, 문서 나누기, 요금."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from baton.domain.plan import StepSpec, arrange, next_steps
 from baton.domain.policy import judge_command, judge_external
 from baton.guard.vault import Vault
 from baton.knowledge.text import split, terms
+from baton.llm.pricing import Tokens, cost
 from baton.workspace import Workspace, WorkspaceError
 
 ROLES = {"developer", "writer"}
@@ -220,3 +221,25 @@ def test_pieces_remember_their_headings() -> None:
     assert pieces[0].heading == "규정"
     assert pieces[1].heading == "규정 > 휴가" and pieces[1].content.startswith("연차는")
     assert len(pieces) > 3 and all(len(p.content) <= 900 for p in pieces)
+
+
+# 요금 -------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("spec", "tokens", "dollars"),
+    [
+        ("codex:gpt-6-luna", Tokens(input=1_000_000, cached=1_000_000), 0.02),
+        ("codex:gpt-6-luna", Tokens(input=200_000, cached=100_000, output=10_000), 0.016),
+        ("openai:gpt-6-luna", Tokens(input=300_000, output=10_000), 0.0675),
+        ("antigravity:gemini-helium", Tokens(input=1_000_000, output=100_000), 2.25),
+        ("claude-code:claude-haiku-5-5", Tokens(input=100_000, output=10_000), 0.015),
+        ("anthropic:claude-haiku-5-5", Tokens(input=200_000, output=10_000), 0.125),
+        ("claude-code:claude-opus-5-5", Tokens(input=1_000_000, write_5m=500_000, write_1h=500_000), 6.5),
+        ("ollama:qwen3", Tokens(input=1_000_000, output=1_000_000), 0),
+        ("codex:unheard-of", Tokens(input=10), None),
+    ],
+    ids=["길면서 캐시에서", "캐시", "GPT 긴 입력", "Gemini", "Haiku", "Haiku 긴 입력", "캐시에 쓰기", "로컬", "모르는 모델"],
+)
+def test_tokens_become_money(spec: str, tokens: Tokens, dollars: float | None) -> None:
+    assert cost(spec, tokens) == (None if dollars is None else pytest.approx(dollars))

@@ -37,5 +37,9 @@ async def settings(tmp_path: Path) -> AsyncIterator[Settings]:
             data_dir=tmp_path / "data",
             default_model="demo:team",
             light_model="demo:team",
+            # 시험이 진짜 모델을 부르는 일은 없어야 한다
+            claude_path="no-such-program",
+            codex_path="no-such-program",
+            antigravity_path="no-such-program",
         )
         await conn.execute(f'drop schema if exists "{schema}" cascade')

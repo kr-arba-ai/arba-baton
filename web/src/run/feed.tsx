@@ -17,7 +17,7 @@ import { Code } from "@/parts/code";
 import { Inline, Markdown } from "@/parts/markdown";
 import { toolLook } from "@/parts/tools";
 import type { Entry, Typing } from "./reducer";
-import { useView } from "./view";
+import { RETRYING, useView } from "./view";
 
 /** 에이전트가 한 일의 기록. `typing`은 지금 쓰고 있는 글이다. */
 export const Feed = memo(({ entries = [], typing, live }: { entries?: Entry[]; typing?: Typing; live?: boolean }) => {
@@ -32,7 +32,11 @@ export const Feed = memo(({ entries = [], typing, live }: { entries?: Entry[]; t
       ) : (
         typing &&
         live &&
-        typing.thinking > 0 && <p className="animate-breathe py-1 text-ink-3 text-sm">생각하는 중 · {typing.thinking} 토큰</p>
+        (typing.retrying || typing.thinking > 0) && (
+          <p className="animate-breathe py-1 text-ink-3 text-sm">
+            {typing.retrying ? RETRYING : `생각하는 중 · ${typing.thinking} 토큰`}
+          </p>
+        )
       )}
     </div>
   );

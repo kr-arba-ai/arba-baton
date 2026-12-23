@@ -109,11 +109,15 @@ export function useWorked(step: Step | undefined): string {
   return ms === null ? "" : duration(ms);
 }
 
+/** 모델 서버가 답하지 못해 다시 부르는 동안 보여 줄 말. 몇 분 걸리기도 한다. */
+export const RETRYING = "모델 서버가 답하지 않아 다시 시도하는 중";
+
 /** 단계가 지금 하는 일을 한마디로. */
 export function activity(state: RunState, step: Step): string {
   if (isWaiting(state, step.id)) return "답을 기다리는 중";
   if (step.status !== "running") return "";
   if (!isActive(state)) return "멈춰 있음";
+  if (state.typing[step.id]?.retrying) return RETRYING;
   if (state.typing[step.id]?.text) return "글을 쓰는 중";
   const last = state.feeds[step.id]?.at(-1);
   if (last?.kind === "tool" && last.ok === undefined) return doing(last.name, last.args);

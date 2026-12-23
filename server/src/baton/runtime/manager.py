@@ -409,8 +409,6 @@ class RunManager:
         active = active or Active(await self._recorder(run))
         options, values = RunOptions(**run["options"]), await self.config.values()
         model, provider = run["model"], split_spec(run["model"])[0]
-        # 가벼운 일을 맡길 모델이 다른 제공자의 것이면 쓰지 않는다. 로컬 모델로 돌리는 작업의 내용이 밖으로 나가면 안 된다.
-        same = split_spec(values["light_model"])[0] == provider
         context = RunContext(
             run_id=run["id"],
             options=options,
@@ -421,7 +419,7 @@ class RunManager:
             gate=active.gate,
             services=self.services,
             model=model,
-            light_model=values["light_model"] if same else model,
+            light_model=self.services.models.light(model, values["light_model"]),
             fallback_models=() if provider == "demo" else tuple(m for m in values["fallback_models"] if m != model),
             effort=options.effort or values["effort"],
         )

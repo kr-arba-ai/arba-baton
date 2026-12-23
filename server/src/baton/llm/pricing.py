@@ -1,6 +1,6 @@
 """토큰 사용량을 돈으로 바꾼다. 단위는 100만 토큰당 달러.
 
-Claude Code 구독으로 쓰면 실제로 청구되는 돈이 아니라 "API로 썼다면 얼마인지"를 뜻한다.
+구독(Claude Code, Codex, Antigravity)으로 쓰면 실제로 청구되는 돈이 아니라 "API로 썼다면 얼마인지"를 뜻한다.
 표에 없는 모델은 0으로 세지 않고 모른다(None)고 답한다. 설정의 `prices`로 더할 수 있다.
 """
 
@@ -18,14 +18,22 @@ class Price:
     output: float
     cache_read: float
     long_from: int = 0  # 입력이 이 길이를 넘으면
-    long_factor: float = 1.0  # 모든 단가에 곱하는 값
+    long_input: float = 1.0  # 입력 단가(캐시 포함)와
+    long_output: float = 1.0  # 출력 단가에 곱하는 값
 
     @classmethod
     def of(cls, raw: Mapping[str, Any]) -> Price:
         return cls(float(raw["input"]), float(raw["output"]), float(raw.get("cache_read", raw["input"])))
 
 
-# https://platform.claude.com/docs/en/about-claude/pricing (2026-12-23 확인). 캐시 쓰기는 5분짜리가 입력의 1.25배, 1시간짜리가 2배다.
+def _gpt(input: float, output: float, cache_read: float) -> Price:
+    return Price(input, output, cache_read, long_from=272_000, long_input=2, long_output=1.5)
+
+
+# 2026-12-23 확인. 캐시에 쓰는 값은 짧게 두는 것(5분, OpenAI는 30분)이 입력의 1.25배, 길게 두는 것이 2배다.
+# https://platform.claude.com/docs/en/about-claude/pricing
+# https://developers.openai.com/api/docs/pricing
+# https://ai.google.dev/gemini-api/docs/pricing
 PRICES: dict[str, Price] = {
     "claude-fable-5-2": Price(8, 40, 0.20),
     "claude-fable-5-1": Price(10, 50, 0.25),
@@ -40,8 +48,23 @@ PRICES: dict[str, Price] = {
     "claude-sonnet-5-5": Price(2, 10, 0.10),
     "claude-sonnet-5": Price(2, 10, 0.2),
     "claude-sonnet-4-6": Price(3, 15, 0.3),
-    "claude-haiku-5-5": Price(0.10, 0.50, 0.01, long_from=100_000, long_factor=5),
+    "claude-haiku-5-5": Price(0.10, 0.50, 0.01, long_from=100_000, long_input=5, long_output=5),
     "claude-haiku-4-5": Price(1, 5, 0.1),
+    "gpt-6.3-astra": _gpt(8, 40, 0.40),
+    "gpt-6.2-astra": _gpt(8, 40, 0.40),
+    "gpt-6.2-sol": _gpt(2, 10, 0.10),
+    "gpt-6.1-sol": _gpt(2, 10, 0.10),
+    "gpt-6.1-terra": _gpt(1, 5, 0.05),
+    "gpt-6-astra": _gpt(10, 50, 1.0),
+    "gpt-6-sol": _gpt(2, 10, 0.2),
+    "gpt-6-luna": _gpt(0.10, 0.50, 0.01),
+    "gpt-5.6-sol": _gpt(5, 30, 0.5),
+    "gpt-5.6-terra": _gpt(2, 12, 0.2),
+    "gpt-5.6-luna": _gpt(0.20, 1.20, 0.02),
+    "gemini-4-carbon": Price(4, 20, 0.20),
+    "gemini-4-neon": Price(3, 15, 0.15),
+    "gemini-4-hydrogen": Price(1.5, 7.5, 0.075),
+    "gemini-helium": Price(1.5, 7.5, 0.075),
 }
 FREE = Price(0, 0, 0)
 FREE_PROVIDERS = {"ollama", "demo"}
@@ -90,11 +113,8 @@ def cost(spec: str, tokens: Tokens, custom: Mapping[str, Mapping[str, Any]] | No
     if price is None:
         return None
     plain = max(tokens.input - tokens.cached - tokens.write_5m - tokens.write_1h, 0)
-    dollars = (
-        plain * price.input
-        + tokens.cached * price.cache_read
-        + tokens.write_5m * price.input * 1.25
-        + tokens.write_1h * price.input * 2
-        + tokens.output * price.output
-    ) / 1_000_000
-    return dollars * price.long_factor if price.long_from and tokens.input > price.long_from else dollars
+    given = (plain + tokens.write_5m * 1.25 + tokens.write_1h * 2) * price.input + tokens.cached * price.cache_read
+    made = tokens.output * price.output
+    if price.long_from and tokens.input > price.long_from:
+        given, made = given * price.long_input, made * price.long_output
+    return (given + made) / 1_000_000

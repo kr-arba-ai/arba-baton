@@ -54,15 +54,22 @@ export function ago(iso: string, now = Date.now()): string {
 export const dateTime = (iso: string) => full.format(new Date(iso));
 export const clock = (iso: string) => clockTime.format(new Date(iso));
 
-/** `claude-code:claude-opus-5-6` → `Claude Opus 5.6` */
+/** `claude-code:claude-opus-5-6` → `Claude Opus 5.6`, `codex:gpt-6-luna` → `GPT-6 Luna` */
 export function modelName(spec: string): string {
   if (!spec) return "";
-  const name = spec.slice(spec.indexOf(":") + 1);
   if (spec.startsWith("demo:")) return "데모 모델";
+  const name = spec.slice(spec.indexOf(":") + 1);
   const claude = name.match(/^claude-([a-z]+)-(\d+)(?:-(\d+))?$/);
-  if (claude) return `Claude ${claude[1]?.replace(/^./, (c) => c.toUpperCase())} ${claude[2]}${claude[3] ? `.${claude[3]}` : ""}`;
+  if (claude) return `Claude ${words(claude[1])} ${claude[2]}${claude[3] ? `.${claude[3]}` : ""}`;
+  const gpt = name.match(/^gpt-([\d.]+)((?:-[a-z]+)*)$/);
+  if (gpt) return `GPT-${gpt[1]}${words(gpt[2])}`;
+  const gemini = name.match(/^gemini((?:-[a-z\d.]+)+)$/);
+  if (gemini) return `Gemini${words(gemini[1])}`;
   return name;
 }
+
+/** `-4-hydrogen` → ` 4 Hydrogen` */
+const words = (name = "") => name.replaceAll("-", " ").replace(/\b[a-z]/g, (c) => c.toUpperCase());
 
 export const percent = (ratio: number) => `${Math.round(ratio * 100)}%`;
 export const number = new Intl.NumberFormat("ko").format;

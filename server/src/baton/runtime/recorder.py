@@ -23,7 +23,7 @@ from baton.runtime.bus import ALL, Bus
 # 모델이 쓴 글이 담긴 사건. 가린 표식을 원래 값으로 되돌려 보여 준다. 도구에 실제로 들어간 값(tool.*)은 있는 그대로 보여 준다.
 WRITTEN = {"message", "plan.ready", "step.finished", "check.failed", "review.finished", "report.ready"}
 BROADCAST = {"run.status", "approval.opened", "approval.decided", "report.ready"}  # 작업 목록과 승인 알림에 쓰는 사건
-FINAL = {"message", "plan.ready", "step.started", "step.finished", "report.ready"}  # 쓰던 글이 끝났다는 뜻인 사건
+FINAL = {"message", "tool.started", "plan.ready", "step.started", "step.finished", "report.ready"}  # 쓰던 글이 끝났다는 뜻인 사건
 ENDED = ("done", "failed", "cancelled")
 DRAFT_EVERY = 0.12  # 만들어지는 중인 계획을 화면에 보내는 간격(초)
 
@@ -37,11 +37,12 @@ class Typing:
     unmask: StreamUnmasker
     text: str = ""
     thinking: int = 0  # 답을 쓰기 전에 생각한 토큰 수
+    retrying: bool = False  # 모델 서버가 답하지 못해 다시 부르는 중
     shown: float = 0.0
 
     def snapshot(self) -> dict[str, Any]:
         text = "" if self.draft else self.text
-        return {"id": self.id, "text": text, "thinking": self.thinking}
+        return {"id": self.id, "text": text, "thinking": self.thinking, "retrying": self.retrying}
 
 
 class Recorder:
@@ -91,11 +92,15 @@ class Recorder:
         now = self.typing.get(step_id)
         if now is None or now.id != chunk.id:
             now = self.typing[step_id] = Typing(chunk.id, draft, StreamUnmasker(self.vault))
+        if chunk.additional_kwargs.get("retries"):
+            now.retrying = True
+            self.show("retrying", step_id, id=now.id)
         if thought := chunk.additional_kwargs.get("thinking_tokens"):
-            now.thinking += thought
+            now.thinking, now.retrying = now.thinking + thought, False
             self.show("thinking", step_id, id=now.id, tokens=now.thinking)
         if not chunk.text:
             return
+        now.retrying = False
         if draft:
             now.text += chunk.text
             if time.monotonic() - now.shown > DRAFT_EVERY:

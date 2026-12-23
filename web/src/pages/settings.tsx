@@ -191,7 +191,10 @@ function Models({
             choices={choices}
           />
         </Row>
-        <Row label="가벼운 모델" hint="단계의 결과 확인, 긴 대화 줄이기, 평가 채점에 씁니다">
+        <Row
+          label="가벼운 모델"
+          hint="단계의 결과 확인, 긴 대화 줄이기, 평가 채점에 씁니다. 다른 회사 모델로 하는 작업에는 그 회사의 가벼운 모델을 씁니다"
+        >
           <Select
             label="가벼운 모델"
             className="w-60"

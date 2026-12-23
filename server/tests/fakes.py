@@ -130,6 +130,9 @@ class FakeModels:
     def get(self, spec: str, effort: str = "") -> FakeModel:
         return self.backup if spec == "demo:backup" else self.model
 
+    def light(self, spec: str, chosen: str) -> str:
+        return chosen
+
     def web_tools(self, spec: str) -> list[dict[str, Any]]:
         return []
 

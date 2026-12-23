@@ -30,9 +30,18 @@ describe("숫자를 글로", () => {
   });
 
   test("모델 이름", () => {
-    expect(
-      ["claude-code:claude-opus-5-6", "anthropic:claude-fable-5", "ollama:qwen3:8b", "demo:team", ""].map(modelName),
-    ).toEqual(["Claude Opus 5.6", "Claude Fable 5", "qwen3:8b", "데모 모델", ""]);
+    const names = {
+      "claude-code:claude-opus-5-6": "Claude Opus 5.6",
+      "anthropic:claude-fable-5": "Claude Fable 5",
+      "codex:gpt-6-luna": "GPT-6 Luna",
+      "openai:gpt-6.2": "GPT-6.2",
+      "antigravity:gemini-helium": "Gemini Helium",
+      "google_genai:gemini-4-hydrogen": "Gemini 4 Hydrogen",
+      "ollama:qwen3:8b": "qwen3:8b",
+      "demo:team": "데모 모델",
+      "": "",
+    };
+    expect(Object.keys(names).map(modelName)).toEqual(Object.values(names));
   });
 });
 

@@ -1,4 +1,4 @@
-"""`claude -p` 프로세스 하나와 줄 단위 JSON을 주고받는다."""
+"""CLI 프로세스 하나와 줄 단위 JSON을 주고받는다."""
 
 from __future__ import annotations
 
@@ -15,28 +15,31 @@ from typing import Any
 import orjson
 
 from baton import procs
-from baton.llm.claude_code.errors import ClaudeCodeMissing
-
-# 이 앱의 도구만, 이 앱의 지시만 쓰게 하는 설정. 사용자의 CLAUDE.md·메모리·플러그인·훅은 읽지 않는다.
-CLI_ENV = {
-    "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
-    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
-    "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
-    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
-    "CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING": "1",  # 긴 도구 인자도 쓰는 대로 받는다
-    "ENABLE_TOOL_SEARCH": "false",  # 도구 설명을 처음부터 모두 준다
-    "MCP_CONNECTION_NONBLOCKING": "0",  # 도구 서버가 붙은 뒤에 첫 답을 시작한다
-    "CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT": "0",  # 사람의 승인을 오래 기다릴 수 있다
-    "CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS": "0",
-    "MAX_MCP_OUTPUT_TOKENS": "200000",
-}
+from baton.llm.cli.errors import Cli, CliMissing
 
 
-def find_cli(path: str) -> str:
+def find_cli(cli: Cli, path: str) -> str:
     found = shutil.which(path)
     if not found:
-        raise ClaudeCodeMissing(f"`{path}`를 찾지 못했습니다. Claude Code를 설치하거나 BATON_CLAUDE_PATH를 정해 주세요.")
+        raise CliMissing(f"`{path}`를 찾지 못했습니다. {cli.name}를 설치하거나 {cli.setting}를 정해 주세요.")
     return found
+
+
+def run_once(argv: Sequence[str], timeout: float = 20) -> tuple[int, str]:
+    """짧은 명령의 종료 코드와 출력. 실행하지 못했거나 답하지 않으면 코드가 -1이다."""
+    try:
+        done = subprocess.run(
+            list(argv),
+            capture_output=True,
+            timeout=timeout,
+            env=procs.child_env(),
+            stdin=subprocess.DEVNULL,
+            creationflags=subprocess.CREATE_NO_WINDOW if procs.WINDOWS else 0,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return -1, ""
+    return done.returncode, (done.stdout or done.stderr).decode("utf-8", "replace")
 
 
 class CliProcess:
@@ -47,15 +50,13 @@ class CliProcess:
         self._errors: collections.deque[str] = collections.deque(maxlen=20)
         self._write_lock = asyncio.Lock()
         for target in (self._read_out, self._read_err):
-            threading.Thread(target=target, name="baton-claude", daemon=True).start()
+            threading.Thread(target=target, name="baton-cli", daemon=True).start()
 
     @classmethod
     async def start(cls, argv: Sequence[str], *, cwd: Path, env: Mapping[str, str] | None = None) -> CliProcess:
         await asyncio.to_thread(cwd.mkdir, parents=True, exist_ok=True)
         pipe = subprocess.PIPE
-        proc = await asyncio.to_thread(
-            procs.popen, list(argv), cwd=cwd, env=procs.child_env({**CLI_ENV, **(env or {})}), stdin=pipe, stdout=pipe, stderr=pipe
-        )
+        proc = await asyncio.to_thread(procs.popen, list(argv), cwd=cwd, env=procs.child_env(env), stdin=pipe, stdout=pipe, stderr=pipe)
         return cls(proc, asyncio.get_running_loop())
 
     def _push(self, line: bytes | None) -> None:
@@ -83,7 +84,7 @@ class CliProcess:
     def stderr(self) -> str:
         return "\n".join(line for line in self._errors if line and "unrecognized_model" not in line)
 
-    async def send(self, message: dict[str, Any]) -> None:
+    async def send(self, message: Mapping[str, Any]) -> None:
         data = orjson.dumps(message) + b"\n"
 
         def write() -> None:

@@ -94,9 +94,11 @@ test("기다리거나 멈춘 시간은 일한 시간이 아니다", () => {
 test("쓰는 중인 글은 이어 붙이고, 다 쓰면 지운다", () => {
   const live = (kind: string, data: object) => ({ kind, data, step_id: "a" });
   let state = play(initial(detail()), ...STORY.slice(0, 6));
+  state = reduce(state, [live("retrying", { id: "m1" })]);
+  expect(state.typing.a).toEqual({ id: "m1", text: "", thinking: 0, retrying: true });
   state = reduce(state, [live("thinking", { id: "m1", tokens: 120 }), live("delta", { id: "m1", text: "안" })]);
   state = reduce(state, [live("delta", { id: "m1", text: "녕" })]);
-  expect(state.typing.a).toEqual({ id: "m1", text: "안녕", thinking: 120 });
+  expect(state.typing.a).toEqual({ id: "m1", text: "안녕", thinking: 120, retrying: false });
   state = reduce(state, [live("delta", { id: "m2", text: "새 글" })]);
   expect(state.typing.a?.text).toBe("새 글");
   state = play(state, [6, "message", { id: "m2", text: "새 글입니다" }, "a"]);

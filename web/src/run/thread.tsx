@@ -27,7 +27,7 @@ import { Button, IconButton } from "@/ui/button";
 import { Feed } from "./feed";
 import { type Draft, LEAD, nodeKey, type RunState } from "./reducer";
 import { useRun } from "./store";
-import { activity, isActive, isWaiting, results, useShownStep, useView, useWorked } from "./view";
+import { activity, isActive, isWaiting, RETRYING, results, useShownStep, useView, useWorked } from "./view";
 
 /** 요청과 그 답. 새 글이 이어지면 맨 아래를 따라간다. */
 export function Thread() {
@@ -167,7 +167,7 @@ function Doing({ turn, node, text }: { turn: number; node: string; text: string 
   const entries = useRun((s) => s.feeds[nodeKey(turn, node)]);
   const typing = useRun((s) => s.typing[LEAD]);
   const last = entries?.at(-1);
-  const now = last?.kind === "tool" && last.ok === undefined ? doing(last.name, last.args) : text;
+  const now = typing?.retrying ? RETRYING : last?.kind === "tool" && last.ok === undefined ? doing(last.name, last.args) : text;
   return (
     <div className="space-y-2">
       <p role="status" className="flex items-center gap-2.5 text-ink-2 text-sm">

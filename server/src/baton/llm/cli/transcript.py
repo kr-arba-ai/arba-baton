@@ -1,4 +1,4 @@
-"""LangChain 메시지를 CLI가 받는 모양으로 바꾸고, 대화를 가리키는 지문을 만든다."""
+"""LangChain 메시지를 CLI에 줄 모양으로 바꾸고, 대화를 가리키는 지문을 만든다."""
 
 from __future__ import annotations
 
@@ -9,7 +9,9 @@ from typing import Any
 import orjson
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
 
-from baton.llm.claude_code.bridge import ToolResult
+from baton.llm.cli.bridge import ToolResult
+
+Part = dict[str, Any]  # LangChain의 표준 블록 가운데 글(`text`)과 그림(`image`). CLI마다 자기 모양으로 바꾼다
 
 RESUME_NOTE = (
     "아래는 지금까지의 대화 기록이다. 연결이 새로 시작되어 글로 옮겨 적었다. "
@@ -50,23 +52,14 @@ def tool_results(messages: Sequence[BaseMessage]) -> dict[str, ToolResult]:
     return {m.tool_call_id: ToolResult(m.text or "(빈 결과)", m.status == "error") for m in messages if isinstance(m, ToolMessage)}
 
 
-def _blocks(message: BaseMessage) -> list[dict[str, Any]]:
-    """사용자 메시지를 Anthropic 형식의 블록으로. 글과 이미지를 지원한다."""
-    out: list[dict[str, Any]] = []
-    for block in message.content_blocks:
-        if block["type"] == "text" and block["text"].strip():
-            out.append({"type": "text", "text": block["text"]})
-        elif block["type"] == "image" and block.get("base64"):
-            source = {"type": "base64", "media_type": block.get("mime_type", "image/png"), "data": block["base64"]}
-            out.append({"type": "image", "source": source})
-        elif block["type"] == "image" and block.get("url"):
-            out.append({"type": "image", "source": {"type": "url", "url": block["url"]}})
-    return out
+def _text(text: str) -> Part:
+    return {"type": "text", "text": text}
 
 
-def user_content(messages: Sequence[BaseMessage]) -> list[dict[str, Any]]:
-    blocks = [b for m in messages for b in _blocks(m)]
-    return blocks or [{"type": "text", "text": "계속하라."}]
+def user_parts(messages: Sequence[BaseMessage]) -> list[Part]:
+    parts: list[Part] = [dict(block) for m in messages for block in m.content_blocks]
+    kept = [p for p in parts if (p["type"] == "text" and p["text"].strip()) or (p["type"] == "image" and (p.get("base64") or p.get("url")))]
+    return kept or [_text("계속하라.")]
 
 
 def _narrate(message: BaseMessage) -> str:
@@ -82,13 +75,13 @@ def _narrate(message: BaseMessage) -> str:
     return f"[사용자]\n{message.text}"
 
 
-def cold_content(messages: Sequence[BaseMessage]) -> list[dict[str, Any]]:
+def cold_parts(messages: Sequence[BaseMessage]) -> list[Part]:
     """새 세션에 줄 첫 입력. 앞선 대화가 있으면 글로 옮겨 적는다."""
     past, new = split_after_last_ai(messages)
     if not past:
-        return user_content(new)
+        return user_parts(new)
     replies = [m for m in new if isinstance(m, ToolMessage)]
     rest = [m for m in new if not isinstance(m, ToolMessage)]
     story = "\n\n".join(filter(None, (_narrate(m) for m in [*past, *replies])))
-    head = [{"type": "text", "text": f"{RESUME_NOTE}\n\n<대화_기록>\n{story}\n</대화_기록>"}]
-    return head + (user_content(rest) if any(isinstance(m, HumanMessage) for m in rest) else [])
+    head = [_text(f"{RESUME_NOTE}\n\n<대화_기록>\n{story}\n</대화_기록>")]
+    return head + (user_parts(rest) if any(isinstance(m, HumanMessage) for m in rest) else [])

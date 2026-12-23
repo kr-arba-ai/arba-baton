@@ -44,9 +44,11 @@ class Settings(BaseSettings):
 
     max_runs: int = Field(4, ge=1, le=32)  # 동시에 돌릴 작업 수. 승인을 기다리며 멈춘 작업은 세지 않는다
 
-    # Claude Code 실행 파일로 구독을 쓸 때
+    # 구독으로 쓰는 CLI의 이름이나 경로
     claude_path: str = "claude"
-    claude_max_processes: int = Field(6, ge=1, le=32)
+    codex_path: str = "codex"
+    antigravity_path: str = "agy"
+    cli_max_sessions: int = Field(6, ge=1, le=32)  # CLI마다 한꺼번에 열어 둘 대화 수
 
     # 의미 검색에 쓸 임베딩(선택). 비어 있으면 낱말 검색만 한다.
     embedding_model: str = ""

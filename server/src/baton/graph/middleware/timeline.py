@@ -22,7 +22,7 @@ class Timeline(Layer):
             response = await handler(request)
         for message in response.result:
             if isinstance(message, AIMessage):
-                for event in _server_tools(message):
+                for event in server_tools(message):
                     emit("tool.finished", context.step_id, **event)
                 if message.tool_calls and message.text.strip():
                     emit("message", context.step_id, id=message.id, text=message.text)
@@ -54,9 +54,10 @@ def shorten(value: Any, limit: int = MAX_TEXT) -> Any:
     return value
 
 
-def _server_tools(message: AIMessage) -> Iterator[dict[str, Any]]:
-    """제공자가 스스로 실행한 도구(웹 검색 등). LangChain의 표준 블록과 Claude Code 연결의 기록을 같은 모양으로 바꾼다."""
-    for used in message.additional_kwargs.get("server_tools", ()):
+def server_tools(message: AIMessage) -> Iterator[dict[str, Any]]:
+    """제공자가 스스로 실행한 도구(웹 검색 등). LangChain의 표준 블록과 CLI 연결의 기록을 같은 모양으로 바꾼다."""
+    records = {used["id"]: used for used in message.additional_kwargs.get("server_tools", ())}  # 시작과 끝이 따로 온다. 끝의 것을 쓴다
+    for used in records.values():
         yield _event(used["id"], used["name"], used["args"], not used["is_error"], used["output"])
     blocks = message.content_blocks if isinstance(message.content, list) else []
     results: dict[Any, Any] = {b["tool_call_id"]: b for b in blocks if b["type"] == "server_tool_result"}

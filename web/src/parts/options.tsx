@@ -51,7 +51,7 @@ export function ModelMenu({ value, fallback, onChange }: { value: string; fallba
   const { data: providers } = useModels();
   const navigate = useNavigate();
   const chosen = value || fallback;
-  const [, maker, name] = modelName(chosen).match(/^(Claude )?(.*)$/) ?? [];
+  const [, maker, name] = modelName(chosen).match(/^(Claude |Gemini )?(.*)$/) ?? [];
   const label = (
     <>
       <span className="max-sm:hidden">{maker}</span>

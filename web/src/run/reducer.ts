@@ -23,6 +23,8 @@ export interface Typing {
   id: string | null;
   text: string;
   thinking: number;
+  /** 모델 서버가 답하지 못해 다시 부르는 중. */
+  retrying: boolean;
 }
 
 export interface Draft {
@@ -87,7 +89,7 @@ export function initial(detail: RunDetail): RunState {
 }
 
 /** 쓰던 글이 끝났다는 뜻인 사건. 서버의 recorder.FINAL과 같다. */
-const FINAL = new Set(["message", "plan.ready", "step.started", "step.finished", "report.ready"]);
+const FINAL = new Set(["message", "tool.started", "plan.ready", "step.started", "step.finished", "report.ready"]);
 
 /** 한 번에 받은 사건들을 차례로 적용한다. 바뀐 부분만 새 객체가 되므로 나머지 화면은 다시 그리지 않는다. */
 export function reduce(before: RunState, events: RunEvent[]): RunState {
@@ -324,16 +326,19 @@ export function reduce(before: RunState, events: RunEvent[]): RunState {
         break;
 
       case "typing":
-        state.typing = { ...state.typing, [owner]: { id: data.id, text: data.text, thinking: data.thinking } };
+        state.typing = { ...state.typing, [owner]: data };
         break;
+      case "retrying":
       case "thinking":
       case "delta": {
         const now = state.typing[owner];
-        const typing = now?.id === data.id && now ? now : { id: data.id, text: "", thinking: 0 };
-        state.typing = {
-          ...state.typing,
-          [owner]: kind === "delta" ? { ...typing, text: typing.text + data.text } : { ...typing, thinking: data.tokens },
+        const typing = {
+          ...(now?.id === data.id && now ? now : { id: data.id, text: "", thinking: 0 }),
+          retrying: kind === "retrying",
         };
+        if (kind === "thinking") typing.thinking = data.tokens;
+        if (kind === "delta") typing.text += data.text;
+        state.typing = { ...state.typing, [owner]: typing };
         break;
       }
       case "draft":
