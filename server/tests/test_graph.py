@@ -15,6 +15,7 @@ from langgraph.store.memory import InMemoryStore
 
 from baton.graph.build import build_graph
 from baton.graph.lead import NothingDone, PlanFailed
+from baton.graph.middleware import MAX_LIGHT_CALLS
 from baton.runtime.approvals import Decision
 from tests.fakes import Call, FakeApprovals, lead, make_context, step, use
 
@@ -242,6 +243,27 @@ async def test_waiting_for_one_step_does_not_block_another(tmp_path: Path) -> No
     assert done["data"]["ok"] and "[종료 코드 0]" in done["data"]["output"]
     assert any(e["kind"] == "message" and e["data"]["text"] == "실행해 본다" for e in events)
     assert time.monotonic() - started < 15
+
+
+async def test_an_endless_loop_does_not_take_the_run_down(tmp_path: Path) -> None:
+    """거의 생각하지 않게 한 모델은 도구만 되풀이해 부를 때가 있다. 확인은 도구 없이 다시 물어 답을 받고, 일은 그 단계만 실패한다."""
+    checks: list[int] = []
+
+    def script(call: Call) -> Any:
+        if call.schema == "LeadReply":
+            return lead(step("a", done_when="됐다"))
+        if call.schema == "StepCheck":
+            checks.append(len(call.tools))
+            return use("list_files") if call.tools else {"problems": []}
+        return "결과"
+
+    state, events, _ = await run(script, tmp_path)
+    assert state["steps"]["a"]["status"] == "done" and state["report"] == "결과"
+    assert checks == [3] * MAX_LIGHT_CALLS + [0]
+    assert "notice:a" not in kinds(events), "확인을 건너뛴 것이 아니다"
+
+    with pytest.raises(NothingDone, match="되풀이해 멈췄습니다"):
+        await run(lambda call: lead(step("a")) if call.schema else use("list_files"), tmp_path)
 
 
 async def test_backup_model_takes_over_only_when_the_model_fails(tmp_path: Path) -> None:

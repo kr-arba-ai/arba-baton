@@ -21,7 +21,7 @@ from baton.graph import prompts
 from baton.graph.agents import run_agent
 from baton.graph.middleware import BudgetReached
 from baton.graph.state import Step, StepInput, StepOutput, StepState
-from baton.llm.errors import outage
+from baton.llm.errors import explain, outage
 from baton.workspace import Workspace, WorkspaceError
 
 MAX_ATTEMPTS = 3
@@ -42,7 +42,7 @@ async def work(state: StepState, runtime: Runtime[RunContext]) -> dict[str, Any]
     except Exception as error:
         if isinstance(error, GraphBubbleUp | BudgetReached) or outage(error):
             raise  # 단계 탓이 아니다. 작업을 멈춰 두면 나중에 이 단계부터 이어서 할 수 있다
-        return _finish(step, "failed", error=str(error) or type(error).__name__)
+        return _finish(step, "failed", error=explain(error))
     answer = result["messages"][-1]
     emit("message", step["id"], id=answer.id, text=answer.text)
     return {"messages": result["messages"], "attempt": attempt}

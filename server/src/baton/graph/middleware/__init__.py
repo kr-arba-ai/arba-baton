@@ -27,15 +27,17 @@ from baton.llm.errors import MODEL_FAILED, retryable
 
 __all__ = ["BudgetReached", "stack"]
 
-MAX_MODEL_CALLS = 60  # 에이전트 한 번 실행에서. 끝나지 않는 반복을 막는 안전장치다
+# 에이전트 한 번 실행에서 모델을 부를 수 있는 횟수. 끝나지 않는 반복을 막는 안전장치다
+MAX_MODEL_CALLS = 60
+MAX_LIGHT_CALLS = 8  # 확인처럼 가벼운 일은 보통 세 번 안에 끝난다
 
 
-def stack(context: RunContext, model: BaseChatModel, *, web: bool) -> list[AgentMiddleware[Any, Any, Any]]:
+def stack(context: RunContext, model: BaseChatModel, *, web: bool, light: bool) -> list[AgentMiddleware[Any, Any, Any]]:
     fallbacks = [
         context.services.models.get(spec, context.fallback_efforts.get(spec) or context.effort(spec)) for spec in context.fallback_models
     ]
     return [
-        ModelCallLimitMiddleware(run_limit=MAX_MODEL_CALLS, exit_behavior="error"),
+        ModelCallLimitMiddleware(run_limit=MAX_LIGHT_CALLS if light else MAX_MODEL_CALLS, exit_behavior="error"),
         summarization(context, model),
         # 사용자를 기다리며 멈추는 신호(interrupt)도 예외라서, 예외를 보고 다시 시도하는 미들웨어보다 바깥에 있어야 한다.
         Budget(),

@@ -9,6 +9,7 @@ from collections.abc import Collection
 from typing import Any, Literal
 
 from langchain.agents import create_agent
+from langchain.agents.middleware.model_call_limit import ModelCallLimitExceededError
 from langchain.agents.structured_output import ProviderStrategy
 from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.messages import AnyMessage
@@ -61,7 +62,7 @@ async def run_agent(
         model,
         await _tools(context, names),
         system_prompt=prompt,
-        middleware=stack(context, model, web=context.options.web and "web" in names),
+        middleware=stack(context, model, web=context.options.web and "web" in names, light=light),
         response_format=ProviderStrategy(schema) if schema else None,
         context_schema=RunContext,
         name=agent.id,
@@ -75,7 +76,15 @@ async def run_agent(
     if callbacks:
         config["callbacks"] = callbacks
     state: Any = {"messages": messages}
-    result: dict[str, Any] = await graph.ainvoke(state, config, context=context)
+    try:
+        result: dict[str, Any] = await graph.ainvoke(state, config, context=context)
+    except ModelCallLimitExceededError:
+        if not (schema and names):
+            raise
+        # 거의 생각하지 않게 한 모델은 파일만 되풀이해 읽고 답을 내지 않을 때가 있다. 도구 없이 처음부터 다시 물어 답을 받는다
+        return await run_agent(
+            context, agent, messages, prompt=prompt, schema=schema, tools=(), light=light, show=show, callbacks=callbacks
+        )
     return result
 
 

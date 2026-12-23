@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import httpx
+from langchain.agents.middleware.model_call_limit import ModelCallLimitExceededError
 from langchain_core.exceptions import (
     ContextOverflowError,
     IncompleteStreamError,
@@ -34,6 +35,7 @@ _ADVICE: dict[type[Exception] | tuple[type[Exception], ...], str] = {
     (ModelConnectionError, *_NETWORK): "모델에 연결하지 못했습니다. 인터넷 연결이나 로컬 모델 서버를 확인한 뒤 이어서 하세요.",
     (ModelAPIError, IncompleteStreamError): "모델이 답을 끝까지 만들지 못했습니다. 이어서 하면 멈춘 곳부터 계속합니다.",
     ModelRefusalError: "모델이 이 요청에 답하기를 거절했습니다.",
+    ModelCallLimitExceededError: "모델이 같은 일을 되풀이해 멈췄습니다. 생각하는 정도를 높이거나 다른 모델로 해 보세요.",
 }
 
 
