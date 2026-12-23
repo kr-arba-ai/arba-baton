@@ -22,7 +22,7 @@ from psycopg.rows import DictRow
 
 from baton.db.pool import Db, clean, js
 from baton.domain.wiki import KINDS, cite, key, linked, parts, relink, repair, summary_title
-from baton.knowledge.ranking import PAGES, by_words
+from baton.knowledge.ranking import ALIKE, PAGES, by_words
 from baton.knowledge.text import terms
 
 type Connection = AsyncConnection[DictRow]
@@ -31,6 +31,7 @@ type Row = dict[str, Any]
 _TEXT = "title, kind, summary, aliases, body"
 _SOURCE = ("document_id", "position", "title", "heading", "content")
 CONFLICT = "**어긋남**"
+SHARED, LEAST = 5, 0.3  # 같은 이야기로 볼 만큼 겹치는 낱말의 수와 무게
 
 
 class WikiError(ValueError):
@@ -172,6 +173,11 @@ class Wiki:
             "parts": len(pieces),
             "passages": [dict(c) for c in pieces[part]],
         }
+
+    async def alike(self, document_id: str, positions: Sequence[int], k: int) -> list[Row]:
+        """위키에 넣은 다른 문서에서 이 조각들과 같은 이야기를 하는 조각."""
+        given = {"document": document_id, "positions": list(positions), "shared": SHARED, "least": LEAST, "limit": k}
+        return await self.db.rows(ALIKE, given)
 
     async def give_up(self, document_id: str) -> None:
         """정리하지 못한 문서는 차례에서 뺀다. 그래야 뒤의 문서가 막히지 않는다."""

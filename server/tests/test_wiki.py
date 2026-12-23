@@ -138,6 +138,42 @@ async def test_next_document_adds_to_the_same_page(settings: Settings) -> None:
         ]
 
 
+async def test_page_also_reads_what_other_documents_say(settings: Settings) -> None:
+    """다른 문서에 같은 이야기가 있으면 글을 쓸 때 함께 읽힌다. 위키에 넣지 않은 문서는 빼고."""
+    asked: dict[str, str] = {}
+
+    def script(call: Call) -> Any:
+        if call.schema == "WikiPlan":
+            return plan(("당번", [1])) if "당번.md" in call.text else plan(("배포", [1]))
+        asked[asked_for(call)] = call.text
+        return page("문제가 생기면 당번이 정한다 [1][2]." if asked_for(call) == "당번" else "글 [1].")
+
+    async with app(settings, script) as c:
+        await add(c, "옛날 순서.md", DEPLOY.replace("화요일", "수요일"))
+        await build(c, [await add(c, "배포 순서.md", DEPLOY), await add(c, "당번.md", DUTY)])
+        related = asked["당번"].split("<related>")[1].split("</related>")[0]
+        assert "되돌리는 결정은 당번이 한다" in related and 'n="2" document="배포 순서.md"' in related
+        assert "옛날 순서" not in related
+        assert "<related>" not in asked["배포"], "먼저 넣은 문서가 없다"
+        assert "<related>" not in asked["당번 요약"], "문서 요약은 그 문서만 본다"
+        assert [s["title"] for s in (await pages(c))["당번"]["sources"]] == ["당번.md", "배포 순서.md"]
+
+
+async def test_draft_with_the_fewest_faults_is_kept(settings: Settings) -> None:
+    good = "배포 하루 전에 DB를 백업하고 백업 파일은 30일 동안 보관한다 [1]."
+    drafts = [f"{good} 介绍 [[없는 글]]", f"{good} 介绍", f"{good} 介绍 [9]"]
+
+    def script(call: Call) -> Any:
+        if call.schema == "WikiPlan":
+            return plan(("준비", [2]))
+        return page(drafts.pop(0) if asked_for(call) == "준비" else "글 [1].")
+
+    async with app(settings, script) as c:
+        await add(c, "배포 순서.md", DEPLOY)
+        await build(c)
+        assert (await pages(c))["준비"]["body"] == f"{good} 介绍" and not drafts, "세 번까지 다시 쓰게 한다"
+
+
 async def test_made_up_numbers_and_links_do_not_survive(settings: Settings) -> None:
     def script(call: Call) -> Any:
         if call.schema == "WikiPlan":
@@ -209,7 +245,7 @@ async def test_forgotten_facts_become_a_proposal(settings: Settings) -> None:
         await add(c, "당번.md", DUTY)
         await build(c)
         now = (await pages(c))["되돌리기"]
-        assert sent_back == [False, True]
+        assert sent_back == [False, True, True]
         assert now["body"] == "첫 문서로 쓴 글 [1]." and now["proposal"]["sources"][0]["title"] == "당번.md"
         assert await c.services.wiki.dismiss(now["id"])
         assert (await pages(c))["되돌리기"]["proposal"] is None

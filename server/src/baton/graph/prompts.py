@@ -190,21 +190,31 @@ def wiki_page(
     page: PagePlan,
     now: Mapping[str, Any] | None,
     passages: Mapping[int, Mapping[str, Any]],
+    also: Mapping[int, Mapping[str, Any]],
     *,
     gone: Collection[int],
     links: Sequence[str],
     rules: str,
 ) -> str:
-    """글 하나를 쓰거나 고치게 한다. `now`는 지금 실려 있는 글이다."""
-    named = [quoted("passage", p["content"], n=str(n), document=p["title"], section=p["heading"]) for n, p in passages.items()]
+    """글 하나를 쓰거나 고치게 한다. `now`는 지금 실려 있는 글이고 `also`는 다른 문서에서 찾은 비슷한 조각이다."""
+
+    def named(rows: Mapping[int, Mapping[str, Any]]) -> str:
+        return "\n".join(quoted("passage", p["content"], n=str(n), document=p["title"], section=p["heading"]) for n, p in rows.items())
+
     ways = [
         f"- {KIND_GUIDE[page.kind]}.",
         "- 첫 문단에는 그것이 무엇인지부터 적는다. 길어지면 `##` 소제목으로 나눈다. 글의 제목은 다시 적지 않는다.",
         "- 사실을 적은 문장마다 근거 번호를 붙인다. 조각에 없는 것은 쓰지 않고, 없다고 밝혀 적지도 않는다.",
         "- 같은 사실을 되풀이하지 않는다. 적을 것이 적으면 짧게 끝낸다. 근거 목록은 화면이 붙이므로 출처를 따로 적지 않는다.",
         "- <titles>에 있는 글에서 자세히 다루는 것이 나오면 `[[제목]]`으로 잇는다. 목록에 없는 제목으로는 잇지 않는다.",
-        "- 자료끼리 말이 다르면 `> **어긋남** 무엇이 어떻게 다른지 [2][5]`처럼 따로 적어 둘 다 남긴다.",
+        "- 같은 것을 두고 자료끼리 숫자나 기한, 담당이 다르면 어느 쪽인지 정하지 말고"
+        " `> **어긋남** 무엇이 어떻게 다른지 [2][5]`처럼 따로 적어 둘 다 남긴다.",
     ]
+    if also:
+        ways.append(
+            "- <related>는 다른 문서에서 찾은, 비슷한 말이 나오는 조각이다. 이 글의 주제를 말하는 부분만 번호를 달아 함께 쓰고 나머지는 버린다."
+            " <passages>와 다르게 말하는 곳이 있는지 꼭 견줘 본다."
+        )
     if now:
         ways += [
             "- <page>는 지금 실려 있는 글이다. 새 조각의 내용을 더해 글 전체를 다시 적는다.",
@@ -218,7 +228,8 @@ def wiki_page(
             None,
             [
                 quoted("page", now["body"], title=now["title"], summary=now["summary"]) if now else "",
-                "<passages>\n" + "\n".join(named) + "\n</passages>",
+                f"<passages>\n{named(passages)}\n</passages>",
+                f"<related>\n{named(also)}\n</related>" if also else "",
                 "<titles>\n" + "\n".join(f"- {t}" for t in links) + "\n</titles>" if links else "",
                 _rules(rules),
                 f"위키에 실을 글을 써라.\n\n제목: {page.title} ({KINDS[page.kind]})\n담을 내용: {page.about}\n\n" + "\n".join(ways),

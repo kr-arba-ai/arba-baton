@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Annotated, Any, TypedDict, cast
 
 from langchain.agents.structured_output import StructuredOutputError
@@ -32,7 +33,9 @@ from baton.llm.errors import explain, outage
 type Row = dict[str, Any]
 
 NEAR = 40  # 이미 있는 글 가운데 모델에게 보여 줄 수
-TRIES = 2  # 형식이나 근거 번호가 틀렸을 때까지 쳐서 물어보는 횟수
+OTHERS = 3  # 글을 쓸 때 함께 읽힐, 다른 문서의 비슷한 조각의 수
+TRIES = 2  # 답의 형식이 틀렸을 때까지 쳐서 물어보는 횟수
+DRAFTS = 3  # 고쳐 가며 써 보는 횟수
 
 
 class NothingWritten(RuntimeError):
@@ -127,11 +130,14 @@ def fan_out(state: WikiState) -> list[Send] | str:
 
 
 async def write(state: WriteInput, runtime: Runtime[RunContext]) -> Row:
-    """글 하나를 쓴다. 근거 번호와 링크는 코드로 확인하고, 틀리면 무엇이 틀렸는지 알려 주고 한 번 더 쓰게 한다."""
+    """글 하나를 쓴다. 근거 번호와 링크는 코드로 확인하고, 틀리면 무엇이 틀렸는지 알려 주고 다시 쓰게 한다."""
     context, document, page = runtime.context, state["document"], PagePlan(**state["page"])
     wiki = context.services.wiki
     now = await wiki.find(page.title)
-    sources, new = number_sources(now, document, page.passages)
+    # 다른 문서에 같은 이야기가 있으면 함께 읽힌다. 그래야 내용이 한 글에 모이고, 서로 다른 말도 드러난다
+    positions = [document["passages"][i - 1]["position"] for i in page.passages]
+    near = await wiki.alike(document["id"], positions, OTHERS) if page.kind != "summary" else []
+    sources, new, also = number_sources(now, document, page.passages, near)
     # 지워진 문서의 근거는 사라져도 된다. 새 판으로 바꾼 문서라면 새 내용이 그 자리를 대신한다
     gone = [n for n, s in sources.items() if s["document_id"] is None]
     kept = [n for n in cited(now["body"]) if n in sources and n not in gone] if now else []
@@ -140,25 +146,30 @@ async def write(state: WriteInput, runtime: Runtime[RunContext]) -> Row:
     known = [*state["titles"], *await wiki.names()]
     read = "\n".join([*known, *(s["content"] for s in sources.values()), now["body"] if now else ""])
 
-    request = prompts.wiki_page(page, now, {n: sources[n] for n in new}, gone=gone, links=links, rules=context.wiki_rules)
+    request = prompts.wiki_page(
+        page, now, {n: sources[n] for n in new}, {n: sources[n] for n in also}, gone=gone, links=links, rules=context.wiki_rules
+    )
     messages: list[AnyMessage] = [HumanMessage(request)]
-    answer: WikiPage | None = None
-    lost = False
-    for _ in range(TRIES):
+    best: tuple[tuple[bool, int], WikiPage] | None = None  # 잘못이 가장 적은 글
+    for _ in range(DRAFTS):
         try:
             written, messages = await _ask(context, messages, WikiPage)
         except Exception as error:
-            if answer is None or not isinstance(error, StructuredOutputError):
+            if best is None or not isinstance(error, StructuredOutputError):
                 _pass_over(error, f"쓰지 못한 글이 있습니다({page.title})")
                 return {"drafts": [], "phase": "write"}
             break  # 고쳐 달라고 한 답만 형식이 틀렸다. 앞에 쓴 것을 다듬어 쓴다
         answer = written.model_copy(update={"body": tidy(written.body, page.title, known)})
         problems = check_page(answer.body, sources, known, kept, read=read, summary=answer.summary)
-        lost = not set(kept) <= set(cited(answer.body))
+        faults = (not answer.body, len(problems))
+        if best is None or faults <= best[0]:
+            best = faults, answer
         if not problems:
             break
         messages.append(HumanMessage(prompts.wiki_fix(problems)))
-    if answer is None or not answer.body:
+    assert best is not None
+    answer = best[1]
+    if not answer.body:
         emit("notice", level="warning", text=f"빈 글이라 건너뜁니다: {page.title}")
         return {"drafts": [], "phase": "write"}
 
@@ -174,23 +185,30 @@ async def write(state: WriteInput, runtime: Runtime[RunContext]) -> Row:
         "sources": [{**sources[n], "n": i} for i, n in enumerate(order, 1)],
         "document_id": document["id"] if page.kind == "summary" else None,
         "reason": document["title"],
-        "propose": lost,  # 앞 판에 있던 내용이 빠졌다. 사람이 보고 정하게 한다
+        "propose": not set(kept) <= set(cited(answer.body)),  # 앞 판에 있던 내용이 빠졌다. 사람이 보고 정하게 한다
     }
     emit("wiki.written", title=page.title, kind=page.kind)
     return {"drafts": [draft], "phase": "write"}
 
 
-def number_sources(page: Row | None, document: Row, passages: list[int]) -> tuple[dict[int, Row], list[int]]:
-    """근거의 번호표와, 이번에 읽은 조각의 번호들. 지금 글의 근거는 번호를 바꾸지 않고 새 조각은 그 뒤 번호를 받는다."""
+def number_sources(
+    page: Row | None, document: Row, passages: Sequence[int], near: Sequence[Row] = ()
+) -> tuple[dict[int, Row], list[int], list[int]]:
+    """근거의 번호표, 이번에 읽은 조각의 번호들, 다른 문서에서 찾은 조각(`near`)의 번호들.
+
+    지금 글의 근거는 번호를 바꾸지 않고, 새로 받은 것은 그 뒤 번호를 받는다.
+    """
     sources = {s["n"]: s for s in page["sources"]} if page else {}
     seen = {(s["title"], s["content"]): n for n, s in sources.items()}
-    new = []
-    for i in passages:
-        passage = {"document_id": document["id"], "title": document["title"], **document["passages"][i - 1]}
+
+    def number(passage: Row) -> int:
         n = seen.get((passage["title"], passage["content"])) or max(sources, default=0) + 1
         sources[n] = passage
-        new.append(n)
-    return sources, new
+        return n
+
+    new = [number({"document_id": document["id"], "title": document["title"], **document["passages"][i - 1]}) for i in passages]
+    also = [number(passage) for passage in near]
+    return sources, new, [n for n in also if n not in new]
 
 
 async def save(state: WikiState, runtime: Runtime[RunContext]) -> Row:
