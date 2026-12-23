@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>점심 투표</title>
+<style>
+  * { box-sizing: border-box; margin: 0 }
+  body { font: 16px/1.6 system-ui, "Malgun Gothic", sans-serif; color: #1f2937; background: #f8fafc; display: grid; place-items: center; min-height: 100vh; padding: 24px }
+  main { width: min(480px, 100%); background: #fff; border: 1px solid #e5e7eb; border-radius: 16px; padding: 28px; box-shadow: 0 8px 30px rgb(15 23 42 / .06) }
+  h1 { font-size: 22px }
+  p { color: #6b7280; margin: 4px 0 20px }
+  button { position: relative; display: flex; justify-content: space-between; width: 100%; padding: 14px 16px; margin-top: 10px; font: inherit; text-align: left; background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; cursor: pointer; overflow: hidden }
+  button:hover:enabled { border-color: #0d9488 }
+  button:disabled { cursor: default }
+  button[aria-pressed=true] { border-color: #0d9488; font-weight: 600 }
+  button i { position: absolute; inset: 0 auto 0 0; background: #ccfbf1; transition: width .4s }
+  button span { position: relative }
+</style>
+</head>
+<body>
+<main>
+  <h1 id="title">점심 뭐 먹을까요?</h1>
+  <p id="note"></p>
+  <div id="menu"></div>
+</main>
+<script>
+const DEADLINE = "{{deadline}}", MENU = { 김치찌개: 4, 쌀국수: 3, 비빔밥: 2, 샌드위치: 1 }
+const [hour, minute] = DEADLINE.split(":").map(Number), end = new Date()
+end.setHours(hour, minute, 0, 0)
+const tomorrow = new Date() > end // 마감 뒤에 열면 내일 점심을 고른다
+if (tomorrow) end.setDate(end.getDate() + 1)
+const day = tomorrow ? "내일" : "오늘"
+title.textContent = `${day} 점심 뭐 먹을까요?`
+let mine = null
+try { mine = localStorage.getItem("lunch") } catch {}
+
+function draw() {
+  const closed = new Date() > end
+  note.textContent = closed ? `${DEADLINE}에 마감했습니다.` : `${day} ${DEADLINE}까지 투표할 수 있습니다. 다시 누르면 바꿀 수 있어요.`
+  const votes = Object.entries(MENU).map(([name, n]) => [name, n + (name === mine)])
+  const total = votes.reduce((sum, [, n]) => sum + n, 0)
+  menu.replaceChildren(...votes.map(([name, n]) => {
+    const button = document.createElement("button"), bar = document.createElement("i")
+    const label = document.createElement("span"), count = document.createElement("span")
+    bar.style.width = `${n / total * 100}%`
+    label.textContent = name
+    count.textContent = `${n}표`
+    button.append(bar, label, count)
+    button.ariaPressed = name === mine
+    button.disabled = closed
+    button.onclick = () => { mine = name; try { localStorage.setItem("lunch", name) } catch {} draw() }
+    return button
+  }))
+}
+draw()
+setInterval(draw, 10_000)
+</script>
+</body>
+</html>

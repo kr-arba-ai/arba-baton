@@ -1,0 +1,356 @@
+@layer theme, base, xyflow, components, utilities;
+@import "tailwindcss";
+@import "@xyflow/react/style.css";
+@import "pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css";
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+/* 색은 뜻으로 부른다. 화면 코드에는 색 값을 적지 않는다. */
+:root {
+  --page: #f6f6f3;
+  --surface: #ffffff;
+  --sunken: #f3f3ef;
+  --hover: #f0f0eb;
+  --line: #e7e7e1;
+  --line-strong: #d3d3cb;
+  --ink: #17181c;
+  --ink-2: #50525a;
+  --ink-3: #74767e;
+  --on-ink: #ffffff;
+  --blue: #2c57ee;
+  --blue-soft: #ebf0ff;
+  --blue-line: #c6d4ff;
+  --orange: #ff5a1f;
+  --orange-soft: #fff0e9;
+  --green: #0f7f55;
+  --green-soft: #e4f5ec;
+  --green-line: #b9e3cd;
+  --amber: #945a00;
+  --amber-fill: #f0a20b;
+  --amber-soft: #fff6df;
+  --amber-line: #f3dca2;
+  --red: #c62f2f;
+  --red-soft: #fdeeee;
+  --red-line: #f3c9c9;
+  --teal: #0b7a80;
+  --teal-soft: #e0f4f4;
+  --violet: #6b46d6;
+  --violet-soft: #f0ebfe;
+  --pink: #b83279;
+  --pink-soft: #fdeaf3;
+  --chart: #2c57ee;
+  --shadow-color: 24 25 30;
+  color-scheme: light;
+}
+
+[data-theme="dark"] {
+  --page: #101114;
+  --surface: #191a1e;
+  --sunken: #131417;
+  --hover: #22242a;
+  --line: #2a2c32;
+  --line-strong: #3d4048;
+  --ink: #f1f1ee;
+  --ink-2: #b9bbc2;
+  --ink-3: #8e9099;
+  --on-ink: #141519;
+  --blue: #86a3ff;
+  --blue-soft: #1c2543;
+  --blue-line: #334478;
+  --orange: #ff7a47;
+  --orange-soft: #3a2118;
+  --green: #5bcb98;
+  --green-soft: #14301f;
+  --green-line: #285a3f;
+  --amber: #f0bd57;
+  --amber-fill: #f0a20b;
+  --amber-soft: #33270f;
+  --amber-line: #5d491d;
+  --red: #ff8f8f;
+  --red-soft: #3a1b1d;
+  --red-line: #6a3033;
+  --teal: #5fcdd1;
+  --teal-soft: #12302f;
+  --violet: #b39cff;
+  --violet-soft: #29214a;
+  --pink: #f594c4;
+  --pink-soft: #3b1b2c;
+  --chart: #6b8cfb;
+  --shadow-color: 0 0 0;
+  color-scheme: dark;
+}
+
+@theme inline {
+  --font-sans: "Pretendard Variable", Pretendard, system-ui, "Malgun Gothic", sans-serif;
+  --font-mono: "Cascadia Code", "JetBrains Mono", Consolas, "D2Coding", "Pretendard Variable", ui-monospace, monospace;
+
+  --color-page: var(--page);
+  --color-surface: var(--surface);
+  --color-sunken: var(--sunken);
+  --color-hover: var(--hover);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-on-ink: var(--on-ink);
+  --color-blue: var(--blue);
+  --color-chart: var(--chart);
+  --color-blue-soft: var(--blue-soft);
+  --color-blue-line: var(--blue-line);
+  --color-orange: var(--orange);
+  --color-orange-soft: var(--orange-soft);
+  --color-green: var(--green);
+  --color-green-soft: var(--green-soft);
+  --color-green-line: var(--green-line);
+  --color-amber: var(--amber);
+  --color-amber-fill: var(--amber-fill);
+  --color-amber-soft: var(--amber-soft);
+  --color-amber-line: var(--amber-line);
+  --color-red: var(--red);
+  --color-red-soft: var(--red-soft);
+  --color-red-line: var(--red-line);
+  --color-teal: var(--teal);
+  --color-teal-soft: var(--teal-soft);
+  --color-violet: var(--violet);
+  --color-violet-soft: var(--violet-soft);
+  --color-pink: var(--pink);
+  --color-pink-soft: var(--pink-soft);
+
+  --text-2xs: 11.5px;
+  --text-xs: 12.5px;
+  --text-sm: 13.5px;
+  --text-base: 14.5px;
+  --text-lg: 16.5px;
+  --text-xl: 19px;
+  --text-2xl: 23px;
+  --text-3xl: 30px;
+
+  --radius-sm: 6px;
+  --radius-md: 9px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+
+  --shadow-card: 0 1px 2px rgb(var(--shadow-color) / 0.04);
+  --shadow-pop: 0 12px 32px -8px rgb(var(--shadow-color) / 0.18), 0 2px 6px rgb(var(--shadow-color) / 0.06);
+
+  --animate-in: in 0.18s ease-out;
+  --animate-flow: flow 0.7s linear infinite;
+  --animate-breathe: breathe 1.6s ease-in-out infinite;
+  --animate-caret: caret 1s steps(2) infinite;
+
+  @keyframes in {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+  }
+  @keyframes flow {
+    to {
+      stroke-dashoffset: -12;
+    }
+  }
+  @keyframes breathe {
+    50% {
+      opacity: 0.35;
+    }
+  }
+  @keyframes caret {
+    50% {
+      opacity: 0;
+    }
+  }
+}
+
+@layer base {
+  html {
+    font-size: 16px;
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    @apply bg-page text-ink font-sans text-base antialiased;
+    line-height: 1.6;
+    letter-spacing: -0.006em;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+  }
+  #root {
+    height: 100dvh;
+  }
+  button:not(:disabled),
+  [role="button"],
+  summary {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--blue);
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: color-mix(in srgb, var(--blue) 22%, transparent);
+  }
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--line-strong) transparent;
+  }
+  summary::-webkit-details-marker {
+    display: none;
+  }
+}
+
+@layer components {
+  /* 모델이 쓴 마크다운 */
+  .prose {
+    line-height: 1.72;
+    > :first-child {
+      margin-top: 0;
+    }
+    > :last-child {
+      margin-bottom: 0;
+    }
+    h1,
+    h2,
+    h3,
+    h4 {
+      font-weight: 700;
+      line-height: 1.4;
+      letter-spacing: -0.015em;
+      margin: 1.5em 0 0.5em;
+    }
+    h1 {
+      font-size: 1.35em;
+    }
+    h2 {
+      font-size: 1.2em;
+    }
+    h3 {
+      font-size: 1.07em;
+    }
+    h4 {
+      font-size: 1em;
+    }
+    p,
+    ul,
+    ol,
+    pre,
+    table,
+    blockquote {
+      margin: 0.7em 0;
+    }
+    ul {
+      list-style: disc;
+      padding-left: 1.35em;
+    }
+    ol {
+      list-style: decimal;
+      padding-left: 1.5em;
+    }
+    li {
+      margin: 0.22em 0;
+      &::marker {
+        color: var(--ink-3);
+      }
+    }
+    li > ul,
+    li > ol {
+      margin: 0.2em 0;
+    }
+    ul.contains-task-list {
+      list-style: none;
+      padding-left: 0.2em;
+    }
+    a {
+      color: var(--blue);
+      text-decoration: underline;
+      text-decoration-color: color-mix(in srgb, var(--blue) 35%, transparent);
+      text-underline-offset: 3px;
+      &:hover {
+        text-decoration-color: currentColor;
+      }
+    }
+    strong {
+      font-weight: 650;
+    }
+    blockquote {
+      border-left: 3px solid var(--line-strong);
+      padding-left: 1em;
+      color: var(--ink-2);
+    }
+    hr {
+      border: 0;
+      border-top: 1px solid var(--line);
+      margin: 1.4em 0;
+    }
+    :not(pre) > code {
+      font-family: var(--font-mono);
+      font-size: 0.87em;
+      background: var(--sunken);
+      border: 1px solid var(--line);
+      border-radius: 5px;
+      padding: 0.08em 0.36em;
+    }
+    table {
+      display: block;
+      overflow-x: auto;
+      width: max-content;
+      max-width: 100%;
+      border-collapse: collapse;
+      font-size: 0.94em;
+    }
+    th,
+    td {
+      border-bottom: 1px solid var(--line);
+      padding: 0.5em 0.9em;
+      text-align: left;
+      vertical-align: top;
+      &:first-child {
+        padding-left: 0.2em;
+      }
+    }
+    th {
+      font-weight: 650;
+      color: var(--ink-2);
+      border-bottom-color: var(--line-strong);
+      white-space: nowrap;
+    }
+    img {
+      max-width: 100%;
+      border-radius: var(--radius-md);
+    }
+  }
+
+  /* 계획이 써지는 동안 단계가 늘면 그래프를 다시 놓는다. 상자와 선이 새 자리로 함께 미끄러진다. */
+  @media (prefers-reduced-motion: no-preference) {
+    .dag .react-flow__node {
+      transition: transform 0.35s ease-out;
+    }
+    .dag .react-flow__edge-path {
+      transition: d 0.35s ease-out;
+    }
+  }
+
+  .shiki,
+  .shiki span {
+    background: transparent !important;
+  }
+  [data-theme="dark"] .shiki,
+  [data-theme="dark"] .shiki span {
+    color: var(--shiki-dark) !important;
+  }
+}
+
+@layer utilities {
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

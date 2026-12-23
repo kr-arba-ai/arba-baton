@@ -1,0 +1,28 @@
+# 비밀값. 견본(.env.example)만 올린다
+.env
+.env.*
+!.env.example
+
+# 실행하면서 생기는 것: 작업 폴더, 올린 파일, 기록
+data/
+logs/
+*.log
+
+# 설치하거나 빌드하면 다시 생기는 것
+.venv/
+node_modules/
+dist/
+__pycache__/
+*.tsbuildinfo
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+.coverage
+test-results/
+playwright-report/
+
+# 편집기와 운영체제
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

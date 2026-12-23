@@ -1,0 +1,124 @@
+"""설정, 모델, 사용량, 그래프 구조, 상태 확인."""
+
+from __future__ import annotations
+
+import asyncio
+from importlib.metadata import version
+from typing import Annotated, Any, Literal
+
+from fastapi import APIRouter, Query
+from pydantic import BaseModel, Field
+
+import baton
+from baton.api.deps import App
+from baton.domain.policy import RunOptions
+from baton.llm.pricing import find_price
+from baton.llm.registry import split_spec
+
+router = APIRouter(prefix="/api", tags=["시스템"])
+
+PACKAGES = ("langgraph", "langgraph-checkpoint-postgres", "langchain", "langchain-core", "fastapi", "fastmcp", "kiwipiepy")
+
+
+class PriceBody(BaseModel):
+    input: float = Field(ge=0, description="100만 토큰당 달러")
+    output: float = Field(ge=0)
+    cache_read: float | None = Field(None, ge=0)
+
+
+class SettingsBody(BaseModel):
+    default_model: str | None = None
+    light_model: str | None = None
+    fallback_models: list[str] | None = None
+    effort: Literal["low", "medium", "high", "xhigh", "max"] | None = None
+    options: RunOptions | None = None
+    prices: dict[str, PriceBody] | None = None
+
+
+@router.get("/health")
+async def health(app: App) -> dict[str, Any]:
+    """서버와 DB가 살아 있는지."""
+    await app.db.value("select 1")
+    return {"ok": True, "version": baton.__version__, "busy": app.manager.busy}
+
+
+@router.get("/settings")
+async def get_settings(app: App) -> dict[str, Any]:
+    """새 작업의 기본값과 서버 정보."""
+    values = await app.config.values()
+    values["options"] = RunOptions(**values["options"]).model_dump(exclude={"grants"})
+    about = {"schema": app.settings.db_schema, "data_dir": str(app.settings.data_dir), "embedding_model": app.settings.embedding_model}
+    return values | {"about": about | {"vector": bool(app.db.vector_schema), "version": baton.__version__}}
+
+
+@router.patch("/settings", status_code=204)
+async def save_settings(app: App, body: SettingsBody) -> None:
+    """새 작업의 기본값을 바꾼다. 보낸 것만 바뀐다."""
+    values = body.model_dump(exclude_none=True)
+    for spec in [values.get("default_model"), values.get("light_model"), *values.get("fallback_models", [])]:
+        if spec:
+            split_spec(spec)
+    values.get("options", {}).pop("grants", None)
+    await app.config.save(values)
+
+
+@router.get("/models")
+async def list_models(app: App, fresh: bool = False) -> list[dict[str, Any]]:
+    """제공자마다 쓸 수 있는지와 고를 수 있는 모델."""
+    custom = (await app.config.values())["prices"]
+    out = []
+    for provider in await app.services.models.catalog(fresh=fresh):
+        models = [{"id": spec, "name": spec.partition(":")[2], "price": _price(spec, custom)} for spec in provider["models"]]
+        out.append(provider | {"models": models})
+    return out
+
+
+def _price(spec: str, custom: dict[str, Any]) -> dict[str, float] | None:
+    price = find_price(spec, custom)
+    return {"input": price.input, "output": price.output} if price else None
+
+
+@router.get("/usage")
+async def usage(app: App, days: Annotated[int, Query(ge=1, le=365)] = 30) -> dict[str, Any]:
+    """모델 호출 기록을 날짜, 모델, 역할, 작업별로 더한다."""
+    columns = """count(*) as calls, count(*) filter (where status = 'error') as errors,
+                 sum(input_tokens)::bigint as input_tokens, sum(cached_tokens)::bigint as cached_tokens,
+                 sum(output_tokens)::bigint as output_tokens, coalesce(sum(cost_usd), 0)::float8 as cost_usd"""
+    since = "created_at >= date_trunc('day', now()) - make_interval(days => %s - 1)"
+
+    async def by(expression: str, order: str) -> list[dict[str, Any]]:
+        return await app.db.rows(
+            f"select {expression} as key, {columns} from model_calls where {since} group by 1 order by {order}", (days,)
+        )
+
+    total, by_day, by_model, by_role, by_run = await asyncio.gather(
+        app.db.row(
+            f"""select {columns}, percentile_disc(0.5) within group (order by duration_ms) as p50_ms,
+                       percentile_disc(0.95) within group (order by duration_ms) as p95_ms,
+                       percentile_disc(0.5) within group (order by first_token_ms) as p50_first_ms,
+                       count(distinct run_id) as runs
+                  from model_calls where {since}""",
+            (days,),
+        ),
+        by("to_char(created_at, 'YYYY-MM-DD')", "1"),
+        by("model", "cost_usd desc, calls desc"),
+        by("role", "cost_usd desc, calls desc"),
+        app.db.rows(
+            f"""select r.id, r.title, m.* from (select run_id, {columns} from model_calls where {since} group by run_id
+                 order by cost_usd desc, calls desc limit 10) m join runs r on r.id = m.run_id order by cost_usd desc""",
+            (days,),
+        ),
+    )
+    return {"total": total, "by_day": by_day, "by_model": by_model, "by_role": by_role, "by_run": by_run}
+
+
+@router.get("/graph")
+async def graph(app: App) -> dict[str, Any]:
+    """지금 돌고 있는 LangGraph 그래프 그대로의 구조. 그림을 따로 그려 두지 않아 코드와 어긋날 일이 없다."""
+    drawn = app.graph.get_graph(xray=1)
+    return {
+        "nodes": [{"id": n.id, "name": n.name} for n in drawn.nodes.values()],
+        "edges": [{"source": e.source, "target": e.target, "conditional": e.conditional} for e in drawn.edges],
+        "mermaid": drawn.draw_mermaid(),
+        "versions": {name: version(name) for name in PACKAGES} | {"postgresql": await app.db.value("show server_version")},
+    }
