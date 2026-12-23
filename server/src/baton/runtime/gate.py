@@ -20,7 +20,7 @@ class Gate:
         self._busy = 0
         self._since = time.monotonic()
         self._closing = False
-        self._seats: dict[str, Seat] = {}
+        self._seats: dict[str, list[Seat]] = {}
 
     @contextmanager
     def busy(self) -> Iterator[None]:
@@ -34,19 +34,20 @@ class Gate:
 
     @contextmanager
     def seat(self, approval_id: str) -> Iterator[Seat]:
-        seat = self._seats[approval_id] = Seat(self)
+        """답을 기다리는 자리. 예산처럼 나란히 도는 단계들이 같은 답을 함께 기다리기도 한다."""
+        seat, seats = Seat(self), self._seats.setdefault(approval_id, [])
+        seats.append(seat)
         try:
             yield seat
         finally:
-            del self._seats[approval_id]
+            seats.remove(seat)
 
     def answer(self, approval_id: str) -> bool:
         """답이 왔다고 알린다. 이미 자리를 떠났으면 False."""
-        seat = self._seats.get(approval_id)
-        if seat is None:
-            return False
-        seat.bell.set()
-        return True
+        seats = self._seats.get(approval_id, [])
+        for seat in seats:
+            seat.bell.set()
+        return bool(seats)
 
     def close(self) -> None:
         """기다리는 일을 모두 내려놓게 한다(일시 정지, 서버 종료)."""

@@ -16,6 +16,7 @@ from baton.config import Settings
 from baton.container import Container, open_container
 from baton.domain.plan import StepSpec
 from baton.domain.policy import RunOptions
+from baton.runtime import approvals
 from baton.runtime.approvals import Decision, NotPending
 from baton.runtime.manager import BadPlan, Busy, NotFound
 from tests.fakes import Call, FakeModels, lead, step, use
@@ -439,6 +440,27 @@ async def test_budget_is_asked_once_and_remembered(settings: Settings) -> None:
         await c.manager.resume(stopped)  # 마음을 바꿔 이어서 하면 다시 묻는다
         await reaches(c, stopped, "waiting")
         assert [a["kind"] for a in await c.services.approvals.pending()] == ["budget"]
+
+
+async def test_steps_can_ask_the_same_thing_at_once(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
+    """나란히 돌던 단계들이 한꺼번에 예산에 닿을 때."""
+    opened: list[str] = []
+    monkeypatch.setattr(approvals, "emit", lambda event, *_, **__: opened.append(event))
+    async with app(settings, simple) as c:
+        run_id = await c.manager.create("해 줘", RunOptions(approval="none"))
+        await c.manager.wait(run_id)
+        run = await c.runs.get(run_id)
+        assert run is not None
+        context, _ = await c.manager.context(run)
+        ask = c.services.approvals.ask
+        with context.gate.busy():  # 아직 일하는 단계가 있어 자리에서 답을 기다린다
+            asking = [asyncio.create_task(ask(context, key="budget:0", kind="budget", title="예산", detail={})) for _ in range(12)]
+            [waiting] = await until(c.services.approvals.pending)
+            await asyncio.sleep(0.3)
+            await c.services.approvals.decide(waiting["id"], Decision(action="approve", limit=5))
+            context.gate.answer(waiting["id"])
+            assert [d.limit for d in await asyncio.gather(*asking)] == [5] * 12
+        assert opened == ["approval.opened"]
 
 
 async def test_following_misses_nothing(settings: Settings) -> None:

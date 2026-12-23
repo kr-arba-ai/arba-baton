@@ -48,12 +48,15 @@ class Approvals:
         """
         approval_id = hashlib.sha256(f"{context.run_id}/{key}".encode()).hexdigest()[:16]
         with context.gate.seat(approval_id) as seat:  # DB를 읽기 전에 자리부터 잡아야 그 사이에 온 답을 놓치지 않는다
+            # 나란히 도는 단계들이 같은 것(예산)을 동시에 물을 수 있다. 먼저 적은 쪽만 새 요청이 된다
             opened = await self._db.row(
-                # 취소했던 작업을 이어서 하면 같은 요청이 다시 온다. 그때는 닫아 둔 줄을 다시 연다.
                 "insert into approvals (id, run_id, step_id, key, kind, title, detail) values (%s, %s, %s, %s, %s, %s, %s)"
-                " on conflict (run_id, key) do update set status = 'pending', decided_at = null"
-                " where approvals.status = 'cancelled' returning id",
+                " on conflict do nothing returning id",
                 (approval_id, context.run_id, context.step_id, key, kind, title, js(detail)),
+            ) or await self._db.row(
+                # 취소했던 작업을 이어서 하면 같은 요청이 다시 온다. 그때는 닫아 둔 줄을 다시 연다
+                "update approvals set status = 'pending', decided_at = null where id = %s and status = 'cancelled' returning id",
+                (approval_id,),
             )
             if opened:
                 emit("approval.opened", context.step_id, id=approval_id, kind=kind, title=title, detail=detail)
