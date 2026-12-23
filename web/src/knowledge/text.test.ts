@@ -1,8 +1,9 @@
 import { describe, expect, test } from "vitest";
 import type { Source } from "@/lib/types";
-import { headings, linkUp, splitNames, whileTyping, withSources } from "./text";
+import { headings, linkUp, numbersIn, splitNames, whileTyping, withSources } from "./text";
 
-const link = (text: string) => linkUp(text, new Set([1, 2, 3, 4]), (title) => ["연차", "반차(半日)"].includes(title.trim()));
+const link = (text: string) =>
+  linkUp(text, new Set([1, 2, 3, 4]), (title) => ["연차", "반차(半日)"].includes(title.trim())).replaceAll("\u2060", "");
 
 describe("근거 번호와 글 링크", () => {
   test.each([
@@ -21,6 +22,10 @@ describe("근거 번호와 글 링크", () => {
       "`a[1]` [2](https://a.b)\n```\nb[1]\n```",
     ],
   ])("%s", (_, text, expected) => expect(link(text)).toBe(expected));
+
+  test("본문에서 쓴 번호를 모은다", () => {
+    expect([...numbersIn("하나 [1]. 둘 [2-3, 1]\n`a[9]`")]).toEqual([1, 2, 3]);
+  });
 
   test("쓰는 동안에는 번호와 아직 닫지 않은 괄호를 감춘다", () => {
     const typed = "연차는 [1] [[연차 신청|신청]]한다 [2";

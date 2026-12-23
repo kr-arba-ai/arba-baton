@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
+from typing import Any
 
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
@@ -23,7 +24,7 @@ from baton.domain.wiki import WikiPage, WikiPlan
 from baton.evals.checks import Judgement
 from baton.evals.runner import EvalRunner
 from baton.graph.ask import build_ask_graph
-from baton.graph.build import Graph, build_graph
+from baton.graph.build import build_graph
 from baton.graph.wiki import build_wiki_graph
 from baton.knowledge.service import Knowledge
 from baton.knowledge.wiki import Wiki
@@ -46,7 +47,7 @@ class Container:
     runs: Runs
     services: Services
     store: AsyncPostgresStore
-    graph: Graph
+    graphs: Mapping[str, Any]  # 작업, 위키 정리, 묻기의 그래프
     manager: RunManager
     librarian: Librarian
     evals: EvalRunner
@@ -76,7 +77,7 @@ async def open_container(settings: Settings, *, models: ModelRegistry | None = N
         evals, librarian = EvalRunner(db, manager), Librarian(config, runs, services, manager)
         embedding = asyncio.create_task(_embed(services.knowledge), name="baton-embed")
         try:
-            yield Container(settings, db, bus, config, runs, services, store, graph, manager, librarian, evals)
+            yield Container(settings, db, bus, config, runs, services, store, {"run": graph, **others}, manager, librarian, evals)
         finally:
             embedding.cancel()
             with suppress(asyncio.CancelledError):

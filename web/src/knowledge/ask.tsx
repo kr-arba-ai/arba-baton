@@ -4,7 +4,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { ApiError, api } from "@/lib/api";
 import { ago, modelName, tokens } from "@/lib/format";
-import { useSettings, useTitle } from "@/lib/hooks";
+import { useSaveSettings, useSettings, useTitle } from "@/lib/hooks";
 import type { RunOptions, Turn } from "@/lib/types";
 import { CopyButton } from "@/parts/code";
 import { Composer } from "@/parts/composer";
@@ -24,12 +24,8 @@ import { useRefresh, useView } from "./view";
 
 /** 지식에 답하고 위키를 정리하는 모델. 고르면 설정에 남는다. */
 export function KnowledgeModel() {
-  const queries = useQueryClient();
   const { data: settings } = useSettings();
-  const save = useMutation({
-    mutationFn: api.saveSettings,
-    onSuccess: () => queries.invalidateQueries({ queryKey: ["settings"] }),
-  });
+  const save = useSaveSettings();
   if (!settings) return null;
   const { default_model, knowledge_model, knowledge_effort, options } = settings;
   const choose = ({ model, effort }: RunOptions) =>

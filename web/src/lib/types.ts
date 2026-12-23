@@ -481,8 +481,13 @@ export interface UsageReport {
 }
 
 export interface GraphShape {
-  versions: Record<string, string>;
   nodes: { id: string; name: string }[];
   edges: { source: string; target: string; conditional: boolean }[];
   mermaid: string;
+}
+
+export interface Graphs {
+  /** 작업, 위키 정리, 지식에 묻기 */
+  graphs: Record<"run" | "wiki" | "ask", GraphShape>;
+  versions: Record<string, string>;
 }

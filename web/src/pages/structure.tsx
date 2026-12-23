@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { useMedia, useTitle } from "@/lib/hooks";
-import type { GraphShape } from "@/lib/types";
+import type { GraphShape, Graphs } from "@/lib/types";
 import { BANDS, CONDITIONS, NODES, PARTS, type Part, type Tint } from "@/parts/structure";
 import { Button } from "@/ui/button";
 import { Badge, Card, Loading, Page, PageHeader, Problem } from "@/ui/display";
@@ -23,21 +23,34 @@ const TINTS: Record<Tint, string> = {
   green: "bg-green-soft text-green",
 };
 
+/** 그래프를 그리는 보기마다 무엇을 그리고, 처음에 어느 칸을 설명할지 */
+const FLOWS: Record<string, { graphs: { name: keyof Graphs["graphs"]; title?: string }[]; first: string }> = {
+  flow: { graphs: [{ name: "run" }], first: "plan" },
+  knowledge: {
+    graphs: [
+      { name: "wiki", title: "위키로 정리하기" },
+      { name: "ask", title: "지식에 묻기" },
+    ],
+    first: "wiki:write",
+  },
+};
+
 /** 고른 칸은 주소에 남는다. 그래서 특정 설명을 링크로 보낼 수 있다. */
 export function Component() {
   useTitle("구조 · 바톤");
   const [params, setParams] = useSearchParams();
   const wide = useMedia("(min-width: 1100px)");
-  const {
-    data: graph,
-    error,
-    refetch,
-  } = useQuery({ queryKey: ["graph"], queryFn: api.graph, staleTime: Number.POSITIVE_INFINITY });
-  const view = params.get("view") === "flow" ? "flow" : "whole";
-  const parts = view === "flow" ? NODES : PARTS;
+  const { data, error, refetch } = useQuery({
+    queryKey: ["graphs"],
+    queryFn: api.graphs,
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+  const flow = FLOWS[params.get("view") ?? ""];
+  const view = flow ? (params.get("view") as string) : "whole";
+  const parts = flow ? NODES : PARTS;
   const chosen = params.get("part") ?? "";
   // 넓은 화면에는 설명 자리가 늘 있으므로 처음에는 가운데 것을 보여 준다
-  const shown = parts[chosen] ? chosen : wide ? (view === "flow" ? "plan" : "graph") : "";
+  const shown = parts[chosen] ? chosen : wide ? (flow?.first ?? "graph") : "";
   const part = parts[shown];
   const choose = (id: string) => setParams({ view, part: id }, { replace: true });
 
@@ -50,17 +63,32 @@ export function Component() {
           onChange={(next) => setParams({ view: next }, { replace: true })}
           choices={[
             { value: "whole", label: "전체 구조" },
-            { value: "flow", label: "LangGraph 그래프" },
+            { value: "flow", label: "LangGraph · 작업" },
+            { value: "knowledge", label: "LangGraph · 지식" },
           ]}
         />
       </PageHeader>
       <div className="grid items-start gap-6 min-[1100px]:grid-cols-[minmax(0,1fr)_23rem]">
-        {view === "whole" ? (
+        {!flow ? (
           <Whole chosen={shown} onChoose={choose} />
         ) : error ? (
           <Problem error={error} retry={refetch} />
-        ) : graph ? (
-          <Flow graph={graph} chosen={shown} onChoose={choose} />
+        ) : data ? (
+          <Card className="@container overflow-hidden">
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-line border-b px-4 py-2.5 text-ink-2 text-xs">
+              <span className="flex items-center gap-1.5">
+                <Workflow className="size-3.5 text-ink-3" />
+                서버가 돌리고 있는 그래프를 그대로 받아 그립니다
+              </span>
+              <Legend dashed={false}>언제나</Legend>
+              <Legend dashed>조건에 따라</Legend>
+            </div>
+            <div className={cn("grid", flow.graphs.length > 1 && "@2xl:grid-cols-[3fr_2fr]")}>
+              {flow.graphs.map(({ name, title }) => (
+                <Flow key={name} name={name} title={title} graph={data.graphs[name]} chosen={shown} onChoose={choose} />
+              ))}
+            </div>
+          </Card>
         ) : (
           <Loading />
         )}
@@ -68,7 +96,7 @@ export function Component() {
           <aside aria-label="고른 칸의 설명" className="sticky top-0">
             <Card key={`${view}/${shown}`} className="max-h-[calc(100dvh-4rem)] animate-in overflow-y-auto p-6">
               <PartName part={part} />
-              <Explanation part={part} versions={graph?.versions} />
+              <Explanation part={part} versions={data?.versions} />
             </Card>
           </aside>
         )}
@@ -79,7 +107,7 @@ export function Component() {
           onClose={() => setParams({ view }, { replace: true })}
           title={part && <PartName part={part} />}
         >
-          {part && <Explanation part={part} versions={graph?.versions} />}
+          {part && <Explanation part={part} versions={data?.versions} />}
         </Dialog>
       )}
     </Page>
@@ -198,6 +226,7 @@ const Box = ({ part, tint, chosen, onChoose }: { part: Part; tint: Tint; chosen:
 const DOT = { width: 14, height: 14 };
 const NODE = { width: 138, height: 50 };
 const GROUP = "step";
+const MARGIN = 6;
 
 interface Point {
   x: number;
@@ -232,7 +261,7 @@ const isDot = (id: string) => /__(start|end)__$/.test(id);
 /** 서버가 알려 준 노드와 선을 위에서 아래로 놓는다. 노드가 늘거나 선이 바뀌어도 그림이 따라간다. */
 export function draw({ nodes, edges }: Pick<GraphShape, "nodes" | "edges">): Drawn {
   const graph = new Layout({ compound: true, multigraph: true });
-  graph.setGraph({ rankdir: "TB", nodesep: 46, edgesep: 26, ranksep: 34, marginx: 6, marginy: 6 });
+  graph.setGraph({ rankdir: "TB", nodesep: 46, edgesep: 26, ranksep: 34, marginx: MARGIN, marginy: MARGIN });
   graph.setDefaultEdgeLabel(() => ({}));
   for (const { id } of nodes) {
     graph.setNode(id, isDot(id) ? { ...DOT } : { ...NODE });
@@ -247,26 +276,33 @@ export function draw({ nodes, edges }: Pick<GraphShape, "nodes" | "edges">): Dra
     graph.setEdge(source, target, text ? { width: text.length * 11 + 12, height: 20, labelpos: "c" } : {});
   }
   layout(graph);
+  const { width = 0, height = 0 } = graph.graph() as { width?: number; height?: number };
+  // dagre가 알려 주는 너비에는 돌아가는 선이 빠져 있다. 왼쪽으로 나간 만큼 모두 밀고 너비를 다시 잰다
+  const bends = graph.edges().flatMap((edge) => (graph.edge(edge) as { points: Point[] }).points.map((p) => p.x));
+  const left = Math.min(0, ...bends.map((x) => x - MARGIN));
   const spot = (id: string): Spot => {
     const { x, y, width, height } = graph.node(id) as Omit<Spot, "id">;
-    return { id, x: x - width / 2, y: y - height / 2, width, height };
+    return { id, x: x - left - width / 2, y: y - height / 2, width, height };
   };
-  const { width = 0, height = 0 } = graph.graph() as { width?: number; height?: number };
+  const route = (source: string, target: string) => {
+    const { x, y, points } = graph.edge(source, target) as Line & { points: Point[] };
+    return { x: x === undefined ? x : x - left, y, path: smooth(points.map((p) => ({ x: p.x - left, y: p.y }))) };
+  };
   return {
-    width,
+    width: Math.max(width, ...bends.map((x) => x + MARGIN)) - left,
     height,
     nodes: nodes.map(({ id }) => spot(id)),
     group: graph.hasNode(GROUP) ? spot(GROUP) : undefined,
     edges: edges.map(({ source, target, conditional }) => {
       const id = `${source}>${target}`;
       const text = CONDITIONS[id];
-      const line = source === target ? loop(spot(source)) : (graph.edge(source, target) as Line & { points: Point[] });
+      const line = source === target ? loop(spot(source)) : route(source, target);
       return {
         id,
         from: source,
         to: target,
         conditional,
-        path: "path" in line ? line.path : smooth(line.points),
+        path: line.path,
         label: text && line.x !== undefined && line.y !== undefined ? { text, x: line.x, y: line.y } : undefined,
       };
     }),
@@ -303,28 +339,39 @@ function smooth(points: Point[]): string {
   return `M${first.x},${first.y}${curves.join("")}`;
 }
 
-function Flow({ graph, chosen, onChoose }: { graph: GraphShape; chosen: string; onChoose: (id: string) => void }) {
-  const drawn = useMemo(() => draw(graph), [graph]);
-  const names = new Map(graph.nodes.map((n) => [n.id, n.name]));
+/** 그래프끼리 노드 이름이 겹치지 않게 앞에 그래프의 이름을 붙인다. */
+const named = (name: string, { nodes, edges }: GraphShape) => ({
+  nodes: nodes.map((n) => ({ ...n, id: `${name}:${n.id}` })),
+  edges: edges.map((e) => ({ ...e, source: `${name}:${e.source}`, target: `${name}:${e.target}` })),
+});
+
+interface FlowProps {
+  name: string;
+  /** 그래프를 여럿 나란히 그릴 때만 */
+  title?: string;
+  graph: GraphShape;
+  chosen: string;
+  onChoose: (id: string) => void;
+}
+
+function Flow({ name, title, graph, chosen, onChoose }: FlowProps) {
+  const shape = useMemo(() => (title ? named(name, graph) : graph), [name, title, graph]);
+  const drawn = useMemo(() => draw(shape), [shape]);
+  const names = new Map(shape.nodes.map((n) => [n.id, n.name]));
   const copy = () =>
     navigator.clipboard.writeText(graph.mermaid).then(
       () => toast.success("Mermaid 글을 복사했습니다"),
       () => toast.error("복사하지 못했습니다"),
     );
   return (
-    <Card className="overflow-hidden">
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-line border-b px-4 py-2.5 text-ink-2 text-xs">
-        <span className="flex items-center gap-1.5">
-          <Workflow className="size-3.5 text-ink-3" />
-          서버가 돌리고 있는 그래프를 그대로 받아 그립니다
-        </span>
-        <Legend dashed={false}>언제나</Legend>
-        <Legend dashed>조건에 따라</Legend>
-        <Button look="ghost" size="sm" icon={<Copy />} onClick={copy} className="-my-1 ml-auto">
+    <section aria-label={title} className="min-w-0 not-first:border-line not-first:max-@2xl:border-t not-first:@2xl:border-l">
+      <div className="flex items-center gap-2 px-4 pt-3">
+        {title && <h2 className="font-semibold text-sm">{title}</h2>}
+        <Button look="ghost" size="sm" icon={<Copy />} onClick={copy} className="ml-auto">
           Mermaid
         </Button>
       </div>
-      <div className="overflow-x-auto p-5">
+      <div className="overflow-x-auto p-5 pt-2">
         <div className="relative mx-auto" style={{ width: drawn.width, height: drawn.height }}>
           {drawn.group && (
             <div
@@ -339,7 +386,7 @@ function Flow({ graph, chosen, onChoose }: { graph: GraphShape; chosen: string; 
               {["var(--ink-3)", "var(--blue)"].map((color, i) => (
                 <marker
                   key={color}
-                  id={i ? "arrow-on" : "arrow"}
+                  id={`${name}-arrow${i ? "-on" : ""}`}
                   viewBox="0 0 8 8"
                   refX="7"
                   refY="4"
@@ -362,7 +409,7 @@ function Flow({ graph, chosen, onChoose }: { graph: GraphShape; chosen: string; 
                   strokeOpacity={on ? 1 : 0.7}
                   strokeWidth={1.5}
                   strokeDasharray={edge.conditional ? "5 4" : undefined}
-                  markerEnd={`url(#${on ? "arrow-on" : "arrow"})`}
+                  markerEnd={`url(#${name}-arrow${on ? "-on" : ""})`}
                 />
               );
             })}
@@ -409,7 +456,7 @@ function Flow({ graph, chosen, onChoose }: { graph: GraphShape; chosen: string; 
           })}
         </div>
       </div>
-    </Card>
+    </section>
   );
 }
 

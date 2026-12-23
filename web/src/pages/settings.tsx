@@ -5,37 +5,22 @@ import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { modelName, money } from "@/lib/format";
-import { useModels, useSaved, useSettings, useTitle } from "@/lib/hooks";
+import { useModels, useSaved, useSaveSettings, useSettings, useTitle } from "@/lib/hooks";
 import { applyTheme, savedTheme, type Theme } from "@/lib/theme";
 import type { Provider, Settings } from "@/lib/types";
 import { EffortSelect, levelsOf, modelOf, priceText, withEffort } from "@/parts/model";
 import { APPROVALS, OptionFields } from "@/parts/options";
 import { Button, IconButton } from "@/ui/button";
 import { Badge, Card, Loading, Page, PageHeader, Problem } from "@/ui/display";
-import { type Choice, Input, Segmented, Select, Switch } from "@/ui/form";
+import { type Choice, Field, Input, Segmented, Select, Switch, Textarea } from "@/ui/form";
 
 type Values = Partial<Omit<Settings, "about">>;
 
 export function Component() {
   useTitle("설정 · 바톤");
-  const queries = useQueryClient();
   const { data: settings, error, refetch } = useSettings();
   const { data: providers } = useModels();
-  // 고르는 대로 저장한다. 화면은 먼저 바꾸고, 저장하지 못하면 되돌린다
-  const save = useMutation({
-    mutationFn: (values: Values) => api.saveSettings(values),
-    onMutate: async (values) => {
-      await queries.cancelQueries({ queryKey: ["settings"] });
-      const before = queries.getQueryData<Settings>(["settings"]);
-      if (before) queries.setQueryData<Settings>(["settings"], { ...before, ...values });
-      return before;
-    },
-    onError: (_error, _values, before) => queries.setQueryData(["settings"], before),
-    onSettled: (_data, _error, values) => {
-      queries.invalidateQueries({ queryKey: ["settings"] });
-      if (values.prices) queries.invalidateQueries({ queryKey: ["models"] });
-    },
-  });
+  const save = useSaveSettings();
   return (
     <Page className="max-w-3xl">
       <PageHeader title="설정" description="바꾸면 바로 저장되고, 새로 맡기는 작업부터 적용됩니다." />
@@ -59,6 +44,7 @@ export function Component() {
               <OptionFields value={settings.options} onChange={(options) => save.mutate({ options })} />
             </Card>
           </Section>
+          <Knowledge settings={settings} providers={providers ?? []} onSave={save.mutate} />
           <Prices prices={settings.prices} providers={providers ?? []} onSave={(prices) => save.mutate({ prices })} />
           <Screen />
           <About about={settings.about} />
@@ -317,6 +303,64 @@ function Models({
             choices={[{ value: "", label: "더하기", disabled: true }, ...rest]}
           />
         </Role>
+      </Card>
+    </Section>
+  );
+}
+
+/** 지식에 답하고 위키를 정리하는 모델과, 위키를 쓸 때 지킬 것. */
+function Knowledge({
+  settings,
+  providers,
+  onSave,
+}: {
+  settings: Settings;
+  providers: Provider[];
+  onSave: (values: Values) => void;
+}) {
+  const { default_model, knowledge_model, knowledge_effort, wiki_auto, wiki_rules } = settings;
+  const [rules, setRules] = useState(wiki_rules);
+  const model = modelOf(knowledge_model || default_model, providers);
+  const usual = knowledge_model ? model.effort : settings.efforts[model.id] || model.effort;
+  return (
+    <Section title="지식" hint="등록한 문서에 묻고, 문서를 위키로 정리할 때 씁니다.">
+      <Card className="space-y-5 p-5">
+        <Role label="지식 모델" hint="문서를 많이 읽으므로 가벼운 모델이나 로컬 모델을 따로 골라 두면 사용량이 줄어듭니다">
+          <Select
+            label="지식 모델"
+            value={knowledge_model}
+            onChange={(value) => {
+              const kept = levelsOf(modelOf(value || default_model, providers)).some((e) => e.value === knowledge_effort);
+              onSave({ knowledge_model: value, knowledge_effort: kept ? knowledge_effort : "" });
+            }}
+            choices={[
+              { value: "", label: "기본 모델과 같게", hint: modelName(default_model) },
+              ...modelChoices(providers, [knowledge_model]),
+            ]}
+          />
+          <Think
+            label="지식 모델이 생각하는 정도"
+            model={model}
+            value={knowledge_effort}
+            usual={usual}
+            onChange={(effort) => onSave({ knowledge_effort: effort })}
+          />
+        </Role>
+        <Switch
+          label="문서를 등록하면 바로 위키에 반영"
+          hint="끄면 지식 화면에서 직접 누를 때만 정리합니다. 문서 하나에 모델을 보통 네댓 번 부릅니다"
+          checked={wiki_auto}
+          onChange={(checked) => onSave({ wiki_auto: checked })}
+        />
+        <Field label="위키를 쓸 때 지킬 것" hint="말투, 꼭 나눠 적을 것, 빼야 할 것처럼 글마다 지켜야 하는 규칙을 적습니다">
+          <Textarea
+            maxLength={4000}
+            value={rules}
+            placeholder="예: 존댓말로 쓴다. 담당 팀은 글마다 맨 위에 적는다."
+            onChange={(e) => setRules(e.target.value)}
+            onBlur={() => rules !== wiki_rules && onSave({ wiki_rules: rules })}
+          />
+        </Field>
       </Card>
     </Section>
   );

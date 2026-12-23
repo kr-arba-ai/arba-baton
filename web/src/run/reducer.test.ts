@@ -153,3 +153,55 @@ test("이어서 요청하면 남아 있던 단계는 접고 새로 시작한다"
   expect(state.steps.map((s) => s.status)).toEqual(["done", "cancelled"]);
   expect(state.run).toMatchObject({ turn: 2, error: "" });
 });
+
+test("지식에 물은 답과 근거는 물음마다 남는다", () => {
+  const source = { n: 1, document_id: "d1", position: 0, title: "휴가 규정", heading: "연차", content: "15일이다." };
+  const state = play(
+    initial(detail({ source: "ask" })),
+    [0, "turn.started", { n: 1, message: "연차는 며칠이야?", files: [] }],
+    [1, "ask.found", { passages: 3, pages: 1 }],
+    [2, "report.ready", { report: "15일입니다 [1].", sources: [source] }],
+    [3, "run.status", { status: "done" }],
+  );
+  expect(state.found).toEqual({ passages: 3, pages: 1 });
+  const next = play(state, [9, "turn.started", { n: 2, message: "그럼 신청은?", files: [] }]);
+  expect(next.found, "앞의 물음에서 찾은 것이다").toBeNull();
+  expect(next.turns).toMatchObject([
+    { report: "15일입니다 [1].", sources: [source] },
+    { report: "", sources: [] },
+  ]);
+});
+
+test("위키 정리는 읽는 문서와 쓰는 글, 지금까지 바뀐 것을 보여 준다", () => {
+  const page = (id: string, change: string) => ({ id, title: id, kind: "concept", change });
+  let state = play(
+    initial(detail({ source: "wiki" })),
+    [0, "turn.started", { n: 1, message: "문서 1개를 위키로 정리", files: [] }],
+    [1, "wiki.reading", { document: "d1", title: "휴가 규정", part: 0, parts: 2 }],
+    [
+      2,
+      "wiki.planned",
+      {
+        document: "d1",
+        pages: [
+          { title: "연차", kind: "concept", known: false },
+          { title: "반차", kind: "concept", known: true },
+        ],
+      },
+    ],
+    [3, "wiki.written", { title: "반차", kind: "concept" }],
+  );
+  expect(state.building).toMatchObject({ document: "휴가 규정", part: 0, parts: 2, saved: [] });
+  expect(state.building?.pages.map((p) => p.done)).toEqual([false, true]);
+  state = play(
+    state,
+    [4, "wiki.saved", { document: "d1", pages: [page("연차", "created"), page("반차", "updated")] }],
+    [5, "wiki.reading", { document: "d1", title: "휴가 규정", part: 1, parts: 2 }],
+    [6, "wiki.saved", { document: "d1", pages: [page("연차", "updated"), page("반차", "proposed")] }],
+  );
+  expect(state.building?.pages, "다음 부분에서 쓸 글은 아직 정하지 않았다").toEqual([]);
+  expect(state.building?.saved.map((p) => [p.id, p.change])).toEqual([
+    ["연차", "created"],
+    ["반차", "proposed"],
+  ]);
+});

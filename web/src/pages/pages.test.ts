@@ -39,3 +39,18 @@ test("서버가 알려 준 그래프를 위에서 아래로 그린다", () => {
   const inside = nodes.filter((n) => n.id.startsWith("step:"));
   expect(group && inside.every((n) => n.x >= group.x && n.y >= group.y && n.y + n.height <= group.y + group.height)).toBe(true);
 });
+
+test("노드 옆으로 멀리 돌아가는 선도 그림 안에 든다", () => {
+  const ids = ["__start__", "pick", "plan", "write", "save", "__end__"];
+  const pairs = ["__start__>pick", "pick>plan", "pick>__end__", "plan>write", "plan>save", "write>save", "save>pick"];
+  const { width, nodes, edges } = draw({
+    nodes: ids.map((id) => ({ id, name: id })),
+    edges: pairs.map((pair) => {
+      const [source = "", target = ""] = pair.split(">");
+      return { source, target, conditional: false };
+    }),
+  });
+  const across = edges.flatMap((e) => [...e.path.matchAll(/(-?[\d.]+),-?[\d.]+/g)].map((m) => Number(m[1])));
+  expect(Math.min(...across, ...nodes.map((n) => n.x))).toBeGreaterThanOrEqual(0);
+  expect(Math.max(...across, ...nodes.map((n) => n.x + n.width))).toBeLessThanOrEqual(width);
+});

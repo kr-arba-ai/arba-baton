@@ -25,7 +25,19 @@ function spread(inside: string): number[] {
   });
 }
 
+/** 글에 적힌 근거 번호들. */
+export function numbersIn(text: string): Set<number> {
+  const found = new Set<number>();
+  outsideCode(text, (part) => {
+    for (const [, inside = ""] of part.matchAll(CITE)) for (const n of spread(inside)) found.add(n);
+    return part;
+  });
+  return found;
+}
+
 const escaped = (text: string) => text.trim().replace(/[\\*_~[\]<>]/g, "\\$&");
+
+const JOINER = "\u2060"; // 보이지 않는 이음 글자. 번호가 문장에서 떨어져 혼자 다음 줄로 가지 않게 한다
 
 /** 번호는 `#cite/번호`로, 글 링크는 그 글의 주소로 잇는다. 모르는 번호는 그대로 두고, 없는 글은 글자로 남긴다. */
 export function linkUp(text: string, numbers: ReadonlySet<number>, known: (title: string) => boolean): string {
@@ -36,7 +48,7 @@ export function linkUp(text: string, numbers: ReadonlySet<number>, known: (title
       )
       .replace(CITE, (whole, inside: string) => {
         const found = spread(inside).filter((n) => numbers.has(n));
-        return found.length ? found.map((n) => `[${n}](#cite/${n})`).join("") : whole;
+        return found.length ? found.map((n) => `${JOINER}[${n}](#cite/${n})`).join("") : whole;
       }),
   );
 }
@@ -52,7 +64,11 @@ export const whileTyping = (text: string) =>
 export const withSources = (text: string, sources: Source[]) =>
   sources.length ? `${text}\n\n근거\n${sources.map((s) => `[${s.n}] ${where(s)}`).join("\n")}\n` : text;
 
-export const where = ({ title, heading }: Pick<Source, "title" | "heading">) => (heading ? `${title} › ${heading}` : title);
+/** `안내 > 휴가 > 연차`에서 `연차`. 문서 이름과 함께 보이므로 맨 끝만으로 알 수 있다. */
+export const lastHeading = (heading: string) => heading.split(" > ").at(-1) ?? "";
+
+export const where = ({ title, heading }: Pick<Source, "title" | "heading">) =>
+  heading ? `${title} › ${lastHeading(heading)}` : title;
 
 /** 본문의 소제목들. 목차를 만든다. */
 export const headings = (body: string) =>

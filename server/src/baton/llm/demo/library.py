@@ -77,7 +77,7 @@ def reply(request: str) -> str:
 
 def _first(text: str) -> str:
     """첫 문장."""
-    line = next((s for raw in text.splitlines() if (s := raw.strip().lstrip("-*0123456789. "))), "")
+    line = next((s for raw in text.splitlines() if (s := re.sub(r"^\s*(?:[-*]|\d+\.)\s+|\*\*", "", raw).strip())), "")
     return re.split(r"(?<=[.!?])\s", line, maxsplit=1)[0]
 
 

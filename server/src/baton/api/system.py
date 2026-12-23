@@ -124,11 +124,15 @@ async def usage(app: App, days: Annotated[int, Query(ge=1, le=365)] = 30) -> dic
 
 @router.get("/graph")
 async def graph(app: App) -> dict[str, Any]:
-    """지금 돌고 있는 LangGraph 그래프 그대로의 구조. 그림을 따로 그려 두지 않아 코드와 어긋날 일이 없다."""
-    drawn = app.graph.get_graph(xray=1)
+    """지금 돌고 있는 LangGraph 그래프들 그대로의 구조. 그림을 따로 그려 두지 않아 코드와 어긋날 일이 없다."""
+    versions = {name: version(name) for name in PACKAGES} | {"postgresql": await app.db.value("show server_version")}
+    return {"graphs": {name: _shape(graph) for name, graph in app.graphs.items()}, "versions": versions}
+
+
+def _shape(graph: Any) -> dict[str, Any]:
+    drawn = graph.get_graph(xray=1)
     return {
         "nodes": [{"id": n.id, "name": n.name} for n in drawn.nodes.values()],
         "edges": [{"source": e.source, "target": e.target, "conditional": e.conditional} for e in drawn.edges],
         "mermaid": drawn.draw_mermaid(),
-        "versions": {name: version(name) for name in PACKAGES} | {"postgresql": await app.db.value("show server_version")},
     }

@@ -6,6 +6,7 @@ import {
   Inbox,
   ListTodo,
   type LucideIcon,
+  MessageCircleQuestionMark,
   Network,
   Plus,
   Search,
@@ -15,6 +16,9 @@ import {
 import { Dialog } from "radix-ui";
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
+import { KINDS } from "@/knowledge/kinds";
+import { key } from "@/knowledge/text";
+import { askUrl, pageUrl } from "@/knowledge/urls";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { ago } from "@/lib/format";
@@ -25,7 +29,7 @@ const PLACES: [string, string, LucideIcon, string][] = [
   ["새 작업", "/", Plus, "home new 홈"],
   ["작업 목록", "/runs", ListTodo, "runs"],
   ["승인함", "/approvals", Inbox, "approvals 결재"],
-  ["지식", "/knowledge", BookOpen, "knowledge 문서 기억 rag"],
+  ["지식", "/knowledge", BookOpen, "knowledge 문서 위키 wiki 기억 rag"],
   ["에이전트", "/agents", Users, "agents 팀원 역할 mcp 도구"],
   ["평가", "/evals", FlaskConical, "evals 시험"],
   ["사용량", "/usage", ChartColumn, "usage 비용 토큰"],
@@ -33,15 +37,17 @@ const PLACES: [string, string, LucideIcon, string][] = [
   ["설정", "/settings", Settings, "settings 모델"],
 ];
 
+const FEW = 5;
+
 interface Item {
   key: string;
-  to: string;
+  to: string | (() => Promise<string>);
   icon: ReactNode;
   label: string;
   note?: string;
 }
 
-/** 어디서든 Ctrl+K로 작업과 화면을 찾아간다. */
+/** 어디서든 Ctrl+K로 작업, 위키 글, 화면을 찾아가고 지식에 묻는다. */
 export function Palette({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [text, setText] = useState("");
   const [at, setAt] = useState(0);
@@ -54,6 +60,9 @@ export function Palette({ open, onClose }: { open: boolean; onClose: () => void 
     enabled: open,
     placeholderData: keepPreviousData,
   });
+  const { data: wiki } = useQuery({ queryKey: ["wiki"], queryFn: api.wiki, enabled: open });
+  const { data: documents } = useQuery({ queryKey: ["documents"], queryFn: api.documents, enabled: open });
+  const pages = word ? (wiki?.pages ?? []).filter((p) => [p.title, ...p.aliases].some((t) => key(t).includes(key(word)))) : [];
   useEffect(() => {
     if (open) {
       setText("");
@@ -70,6 +79,16 @@ export function Palette({ open, onClose }: { open: boolean; onClose: () => void 
         icon: <Icon className="size-4 text-ink-3" />,
       }),
     ),
+    ...pages.slice(0, FEW).map((page) => {
+      const { icon: Icon, label } = KINDS[page.kind];
+      return {
+        key: page.id,
+        to: pageUrl(page.title),
+        label: page.title,
+        note: label,
+        icon: <Icon className="size-4 text-ink-3" />,
+      };
+    }),
     ...runs.map((run) => ({
       key: run.id,
       to: `/runs/${run.id}`,
@@ -78,10 +97,17 @@ export function Palette({ open, onClose }: { open: boolean; onClose: () => void 
       icon: <RunIcon status={run.status} />,
     })),
   ];
-  const go = (item?: Item) => {
+  if (word && documents?.length)
+    items.push({
+      key: "ask",
+      to: async () => askUrl((await api.ask(word)).id),
+      label: `지식에 묻기: ${word}`,
+      icon: <MessageCircleQuestionMark className="size-4 text-ink-3" />,
+    });
+  const go = async (item?: Item) => {
     if (!item) return;
     onClose();
-    navigate(item.to);
+    navigate(typeof item.to === "string" ? item.to : await item.to());
   };
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.nativeEvent.isComposing) return;
@@ -111,8 +137,8 @@ export function Palette({ open, onClose }: { open: boolean; onClose: () => void 
               role="combobox"
               aria-expanded
               aria-controls="palette"
-              aria-label="작업이나 화면 찾기"
-              placeholder="작업이나 화면 찾기"
+              aria-label="작업, 위키 글, 화면 찾기"
+              placeholder="작업, 위키 글, 화면 찾기"
               value={text}
               onChange={(e) => {
                 setText(e.target.value);
@@ -135,7 +161,7 @@ export function Palette({ open, onClose }: { open: boolean; onClose: () => void 
                 onClick={() => go(item)}
                 className={cn("flex h-10 w-full items-center gap-3 rounded-md px-3 text-left text-sm", i === at && "bg-hover")}
               >
-                {item.icon}
+                <span className="flex size-5 shrink-0 items-center justify-center">{item.icon}</span>
                 <span className="min-w-0 flex-1 truncate">{item.label}</span>
                 {item.note && <span className="text-ink-3 text-xs">{item.note}</span>}
               </button>

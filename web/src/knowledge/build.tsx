@@ -1,7 +1,6 @@
 import { useMutation } from "@tanstack/react-query";
 import { Activity, Check, CircleAlert, CirclePause, LibraryBig, LoaderCircle, Pause, Play } from "lucide-react";
-import { type ReactNode, useEffect, useRef } from "react";
-import { toast } from "sonner";
+import type { ReactNode } from "react";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import type { KnowledgeDocument, WikiChange } from "@/lib/types";
@@ -13,8 +12,8 @@ import { Card } from "@/ui/display";
 import { KnowledgeModel } from "./ask";
 import { callsFor, unfiled, useDocuments, useRefresh, useView, useWiki } from "./view";
 
-/** 위키 정리가 돌거나 멈춰 있으면 그 진행을, 아니면 아직 반영하지 않은 문서가 있다고 알린다. */
-export function BuildNote() {
+/** 위키 정리가 돌거나 멈춰 있으면 그 진행을, 아니면 아직 반영하지 않은 문서가 있다고 알린다. `quiet`면 진행만 보인다. */
+export function BuildNote({ quiet }: { quiet: boolean }) {
   const { data: wiki } = useWiki();
   const { data: documents } = useDocuments();
   const left = unfiled(documents);
@@ -22,10 +21,12 @@ export function BuildNote() {
   if (!wiki) return null;
   if (wiki.run && status !== "done" && status !== "cancelled" && (left.length || status !== "failed"))
     return <Building key={wiki.run.id} id={wiki.run.id} left={left.length} />;
-  if (!left.length || !wiki.pages.length) return null;
+  if (!left.length || quiet) return null;
   return (
     <Note icon={<LibraryBig className="text-blue" />} actions={<BuildButton documents={left} />}>
-      <p className="font-medium">위키에 없는 문서 {left.length}개</p>
+      <p className="font-medium">
+        {wiki.pages.length ? `위키에 없는 문서 ${left.length}개` : `문서 ${left.length}개를 위키로 정리할 수 있습니다`}
+      </p>
       <p className="truncate text-ink-3 text-xs">{left.map((d) => d.title).join(", ")}</p>
     </Note>
   );
@@ -59,7 +60,7 @@ export function BuildButton({ documents, children = "위키에 반영" }: { docu
   return (
     <>
       <KnowledgeModel />
-      <span className="mr-2 text-ink-3 text-xs">{callsFor(documents)}번쯤 부름</span>
+      <span className="mr-3 text-ink-3 text-xs">모델을 {callsFor(documents)}번쯤 부릅니다</span>
       <Button look="primary" size="sm" busy={build.isPending} onClick={() => build.mutate()}>
         {children}
       </Button>
@@ -78,19 +79,12 @@ function Building({ id, left }: { id: string; left: number }) {
 }
 
 function Progress({ left }: { left: number }) {
-  const { id, status, error } = useRun((s) => s.run);
+  const { id, error } = useRun((s) => s.run);
   const building = useRun((s) => s.building);
   const active = useRun(isActive);
   const { openTrace } = useView();
   const refresh = useRefresh();
   const control = useMutation({ mutationFn: (action: "pause" | "resume") => api.control(id, action), onSettled: refresh });
-  // 지켜보는 동안 끝났으면 무엇이 바뀌었는지 알린다
-  const was = useRef(active);
-  useEffect(() => {
-    if (was.current && status === "done") toast.success(`위키 정리가 끝났습니다${ended(building?.saved ?? [])}`);
-    was.current = active;
-  }, [active, status, building]);
-
   const trace = (
     <IconButton size="sm" label="모델 호출 기록" onClick={() => openTrace(id)}>
       <Activity />
@@ -120,6 +114,7 @@ function Progress({ left }: { left: number }) {
     building && `${building.document}${building.parts > 1 ? ` (${building.part + 1}/${building.parts})` : ""}`,
     building ? (pages.length ? "글을 쓰는 중" : "읽고 어떤 글을 쓸지 정하는 중") : "문서를 여는 중",
     left > 1 && `남은 문서 ${left}개`,
+    building && changes(building.saved),
   ];
   return (
     <Note
@@ -171,5 +166,3 @@ export const changes = (pages: WikiChange[]) =>
     const count = pages.filter((p) => p.change === change).length;
     return count ? `${label} ${count}개` : [];
   }).join(", ");
-
-const ended = (saved: WikiChange[]) => (saved.length ? `. ${changes(saved)}` : "");

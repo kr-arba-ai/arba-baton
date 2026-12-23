@@ -305,8 +305,10 @@ export function reduce(before: RunState, events: RunEvent[]): RunState {
         break;
       case "wiki.saved":
         if (state.building) {
-          const ids = new Set(data.pages.map((p: WikiChange) => p.id));
-          state.building = { ...state.building, saved: [...state.building.saved.filter((p) => !ids.has(p.id)), ...data.pages] };
+          const saved = new Map(state.building.saved.map((p) => [p.id, p]));
+          for (const page of data.pages as WikiChange[]) // 이번에 새로 쓴 글은 뒤에서 또 고쳐도 새 글이다
+            saved.set(page.id, saved.get(page.id)?.change === "created" ? { ...page, change: "created" } : page);
+          state.building = { ...state.building, saved: [...saved.values()] };
         }
         break;
 

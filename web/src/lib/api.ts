@@ -136,5 +136,5 @@ export const api = {
   saveSettings: (values: Partial<Omit<T.Settings, "about">>) => patch("/settings", values),
   models: (fresh = false) => get<T.Provider[]>(`/models${fresh ? "?fresh=true" : ""}`),
   usage: (days: number) => get<T.UsageReport>(`/usage${query({ days })}`),
-  graph: () => get<T.GraphShape>("/graph"),
+  graphs: () => get<T.Graphs>("/graph"),
 };

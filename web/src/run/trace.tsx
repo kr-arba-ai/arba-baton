@@ -19,6 +19,8 @@ const NODES: Record<string, string> = {
   verify: "결과 확인",
   review: "전체 검토",
   report: "보고",
+  write: "글 쓰기",
+  answer: "답하기",
   summarization: "대화 줄이기",
 };
 

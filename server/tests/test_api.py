@@ -177,8 +177,9 @@ async def test_knowledge_and_settings(http: httpx.AsyncClient) -> None:
     assert providers["demo"]["ready"] and team["efforts"] == ["low", "medium", "high"]
     assert (team["effort"], team["light_effort"]) == ("medium", "low")
     assert len(providers["anthropic"]["models"]) > 3
-    graph = (await http.get("/api/graph")).json()
-    assert {"prepare", "plan", "confirm", "dispatch", "review", "report"} <= {n["id"] for n in graph["nodes"]}
+    graphs = {name: {n["id"] for n in g["nodes"]} for name, g in (await http.get("/api/graph")).json()["graphs"].items()}
+    assert {"prepare", "plan", "confirm", "dispatch", "review", "report"} <= graphs["run"]
+    assert {"pick", "plan", "write", "save"} <= graphs["wiki"] and {"search", "answer"} <= graphs["ask"]
 
 
 async def test_wiki(http: httpx.AsyncClient) -> None:

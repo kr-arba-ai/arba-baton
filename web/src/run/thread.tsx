@@ -1,6 +1,7 @@
 import { useMutation } from "@tanstack/react-query";
 import {
   ArrowDown,
+  BookPlus,
   ChevronDown,
   ChevronRight,
   CircleAlert,
@@ -13,7 +14,10 @@ import {
   Sparkles,
 } from "lucide-react";
 import { memo, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router";
+import { toast } from "sonner";
 import { useShallow } from "zustand/react/shallow";
+import { documentUrl } from "@/knowledge/urls";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { tokens } from "@/lib/format";
@@ -306,11 +310,33 @@ function Report({ turn, steps, writing }: { turn: Turn; steps: Step[]; writing: 
       <>
         <Made steps={steps} />
         <Markdown text={turn.report} />
-        <CopyButton text={turn.report} label="답 복사" />
+        <div className="flex gap-0.5">
+          <CopyButton text={turn.report} label="답 복사" />
+          <Keep turn={turn} />
+        </div>
       </>
     );
   if (!writing) return null;
   return text ? <Markdown text={text} typing /> : <Doing turn={turn.n} node="report" text="결과를 정리하는 중" />;
+}
+
+/** 다음에도 쓸 답을 지식에 넣는다. 에이전트가 찾아 쓰고, 위키로도 정리된다. */
+function Keep({ turn }: { turn: Turn }) {
+  const navigate = useNavigate();
+  const title = (turn.message.trim().split("\n")[0] ?? "").slice(0, 80);
+  const keep = useMutation({
+    mutationFn: () => api.writeDocument(title, turn.report),
+    onSuccess: ({ id, created }) =>
+      toast.success(created ? "지식에 넣었습니다" : "이미 지식에 있는 답입니다", {
+        description: title,
+        action: { label: "보기", onClick: () => navigate(documentUrl(id)) },
+      }),
+  });
+  return (
+    <IconButton size="sm" label="지식에 넣기" disabled={keep.isPending} onClick={() => keep.mutate()}>
+      <BookPlus />
+    </IconButton>
+  );
 }
 
 /** 이번 요청의 결과물. */

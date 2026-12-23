@@ -6,6 +6,7 @@ import {
   FileText,
   FolderOpen,
   Globe,
+  LibraryBig,
   type LucideIcon,
   Plug,
   Search,
@@ -40,6 +41,7 @@ const TOOLS: Record<string, ToolLook> = {
   web_fetch: { icon: Globe, what: "웹 페이지 읽기", doing: "웹 페이지를 읽는 중", target: (a) => text(a.url) },
   web_search: { icon: Search, what: "웹 검색", doing: "웹에서 찾는 중", target: (a) => quoted(a.query) },
   search_knowledge: { icon: BookOpen, what: "지식에서 찾기", doing: "지식에서 찾는 중", target: (a) => quoted(a.query) },
+  read_wiki: { icon: LibraryBig, what: "위키 글 읽기", doing: "위키 글을 읽는 중", target: (a) => quoted(a.title) },
   remember: { icon: Brain, what: "기억하기", doing: "기억하는 중", target: (a) => text(a.fact) },
 };
 

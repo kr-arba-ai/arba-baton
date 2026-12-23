@@ -1,9 +1,10 @@
-import { ChevronRight, CircleAlert, Download, FilePlus2, LibraryBig, PenLine, Search, Sparkles } from "lucide-react";
+import { ChevronRight, CircleAlert, Download, FilePlus2, LibraryBig, Search, Sparkles } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link } from "react-router";
 import { cn } from "@/lib/cn";
 import { ago, dateTime } from "@/lib/format";
 import type { Wiki, WikiKind, WikiRow, WikiTrouble } from "@/lib/types";
+import { Inline } from "@/parts/markdown";
 import { Button } from "@/ui/button";
 import { Card, Empty, Loading, Problem } from "@/ui/display";
 import { Input } from "@/ui/form";
@@ -63,7 +64,7 @@ function Index({ wiki }: { wiki: Wiki }) {
   return (
     <div className="space-y-7">
       <div className="flex flex-wrap items-center gap-2">
-        <div className="relative min-w-52 flex-1">
+        <div className="relative min-w-40 flex-1">
           <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-3" />
           <Input
             type="search"
@@ -78,8 +79,8 @@ function Index({ wiki }: { wiki: Wiki }) {
           글 쓰기
         </Button>
         <Button asChild>
-          <a href="/api/wiki/export" download title="글마다 마크다운 파일 하나. Obsidian에서도 열립니다">
-            <Download /> 내려받기
+          <a href="/api/wiki/export" download aria-label="내려받기" title="글마다 마크다운 파일 하나. Obsidian에서도 열립니다">
+            <Download /> <span className="max-sm:hidden">내려받기</span>
           </a>
         </Button>
       </div>
@@ -114,9 +115,10 @@ function Group({ kind, pages }: { kind: WikiKind; pages: WikiRow[] }) {
               <span className="flex items-center gap-2 font-medium">
                 <span className="min-w-0 truncate">{page.title}</span>
                 {page.proposed && <Sparkles aria-label="새 내용을 제안함" className="size-3.5 shrink-0 text-amber" />}
-                {page.edited && !page.proposed && <PenLine aria-label="직접 고침" className="size-3.5 shrink-0 text-ink-3" />}
               </span>
-              <span className="mt-0.5 line-clamp-2 text-ink-2 text-sm">{page.summary}</span>
+              <span className="mt-0.5 line-clamp-2 text-ink-2 text-sm">
+                <Inline text={page.summary} />
+              </span>
             </Link>
           </li>
         ))}
@@ -169,7 +171,7 @@ const Log = ({ log }: { log: Wiki["log"] }) => (
   <section>
     <h2 className="mb-2.5 font-semibold text-sm">최근에 바뀐 것</h2>
     <Card className="divide-y divide-line overflow-hidden">
-      {log.slice(0, 8).map((entry) => (
+      {log.slice(0, 5).map((entry) => (
         <details key={entry.id} className="group">
           <summary className="flex list-none items-center gap-3 px-4 py-2.5 text-sm hover:bg-hover">
             <ChevronRight className="size-4 shrink-0 text-ink-3 transition-transform group-open:rotate-90" />
@@ -186,7 +188,7 @@ const Log = ({ log }: { log: Wiki["log"] }) => (
           <ul className="flex flex-wrap gap-x-4 gap-y-1 px-4 pb-3 pl-11 text-sm">
             {entry.pages.map((page) => (
               <li key={page.id}>
-                <Link to={pageUrl(page.id)} className="text-blue hover:underline">
+                <Link to={pageUrl(page.title)} className="text-blue hover:underline">
                   {page.title}
                 </Link>
               </li>
