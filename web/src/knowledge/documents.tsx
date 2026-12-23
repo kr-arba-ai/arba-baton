@@ -280,6 +280,7 @@ function WriteDialog({ onAdded, onClose }: AddProps) {
     <Dialog
       open
       wide
+      dirty={Boolean(title || text)}
       onClose={onClose}
       title="문서 적기"
       footer={

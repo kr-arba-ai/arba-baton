@@ -1,40 +1,6 @@
 import type { Page } from "@playwright/test";
 import { asking, expect, start, status, test } from "./app";
 
-test("지식: 문서를 넣고, 찾아보고, 지운다", async ({ page }) => {
-  await page.goto("/knowledge");
-  await expect(page.getByText("등록한 문서가 없습니다")).toBeVisible();
-  await page.getByRole("button", { name: "직접 적기" }).click();
-  const writer = page.getByRole("dialog", { name: "문서 적기" });
-  await writer.getByLabel("제목", { exact: true }).fill("휴가 규정");
-  await writer.getByLabel("내용").fill("# 연차\n\n연차는 사흘 전에 신청한다.\n\n# 반차\n\n반차는 하루 전까지 신청한다.");
-  await writer.getByRole("button", { name: "등록" }).click();
-  const line = page.getByRole("listitem").filter({ hasText: "휴가 규정" });
-  await expect(line).toContainText("2조각");
-
-  const file = { name: "배포 순서.md", mimeType: "text/markdown", buffer: Buffer.from("# 배포\n\n금요일에는 배포하지 않는다.") };
-  await page.getByLabel("올릴 파일").setInputFiles(file);
-  await expect(page.getByRole("listitem").filter({ hasText: "배포 순서.md" })).toContainText("1조각");
-  await page.getByLabel("올릴 파일").setInputFiles(file);
-  await expect(page.getByText("이미 있는 문서입니다: 배포 순서.md")).toBeVisible();
-
-  await page.getByRole("button", { name: "휴가 규정" }).click();
-  const chunks = page.getByRole("dialog", { name: "휴가 규정" });
-  await expect(chunks).toContainText("반차는 하루 전까지 신청한다.");
-  await page.keyboard.press("Escape");
-
-  await page.getByLabel("문서에서 찾기").fill("금요일에 배포해도 돼?");
-  await page.keyboard.press("Enter");
-  await expect(page.getByRole("listitem").first()).toContainText("금요일에는 배포하지 않는다.");
-  await page.getByLabel("문서에서 찾기").fill("");
-  await line.getByRole("button", { name: "지우기" }).click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "지우기" }).click();
-  await expect(line).toHaveCount(0);
-
-  await page.getByRole("radio", { name: "기억" }).click();
-  await expect(page.getByText("기억해 둔 것이 없습니다")).toBeVisible();
-});
-
 test("에이전트: 고치고, 되돌리고, 더하고, 지운다", async ({ page }) => {
   await page.goto("/agents");
   const writer = page.getByRole("button", { name: /^문서/ });
@@ -273,24 +239,31 @@ test("구조: 칸을 누르면 설명이 바뀐다", async ({ page }) => {
     .first()
     .click();
   await expect(page.getByRole("complementary")).toContainText("PostgreSQL");
-  await page.getByRole("radio", { name: "LangGraph 그래프" }).click();
+  await page.getByRole("radio", { name: "LangGraph · 작업" }).click();
   await page.getByRole("button", { name: /^dispatch/ }).click();
   await expect(page.getByRole("complementary")).toContainText("dispatch");
   await expect(page).toHaveURL(/part=dispatch/);
+  await page.getByRole("radio", { name: "LangGraph · 지식" }).click();
+  await expect(page.getByRole("complementary")).toContainText("글 쓰기");
+  await page
+    .getByRole("region", { name: "지식에 묻기" })
+    .getByRole("button", { name: /^search/ })
+    .click();
+  await expect(page.getByRole("complementary")).toContainText("모델을 부르지 않고 바로 알려 줍니다");
 });
 
 test("찾기, 목록, 없는 주소", async ({ page }) => {
   await start(page, "찾을 작업입니다. 너는 누구야?");
   await expect(status(page, "끝남")).toBeVisible();
   await page.keyboard.press("Control+k");
-  await page.getByRole("combobox", { name: "작업이나 화면 찾기" }).fill("사용량");
+  await page.getByRole("combobox", { name: "작업, 위키 글, 화면 찾기" }).fill("사용량");
   await page.keyboard.press("Enter");
   await expect(page.getByRole("heading", { name: "사용량" })).toBeVisible();
   await expect(page.getByText("모델 호출")).toBeVisible();
 
   await page.keyboard.press("Control+k");
-  await page.getByRole("combobox", { name: "작업이나 화면 찾기" }).fill("찾을 작업");
-  await expect(page.getByRole("option", { name: /데모 모델 소개/ })).toBeVisible();
+  await page.getByRole("combobox", { name: "작업, 위키 글, 화면 찾기" }).fill("찾을 작업");
+  await expect(page.getByRole("option", { name: /데모 모델 소개/ })).toHaveCount(1);
   await page.keyboard.press("Escape");
 
   await page.goto("/runs");

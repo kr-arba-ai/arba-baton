@@ -29,9 +29,9 @@ def main() -> None:
     home.mkdir(exist_ok=True)
     with psycopg.connect(DATABASE, autocommit=True) as conn:
         conn.execute(f"drop schema if exists {SCHEMA} cascade")
+    os.environ.setdefault("BATON_WEB_DIR", str(Path(__file__).parents[2] / "web" / "dist"))  # 다른 곳에 빌드한 화면도 볼 수 있다
     os.environ |= {
         "BATON_HOME": str(home),  # 저장소의 .env를 읽지 않는다
-        "BATON_WEB_DIR": str(Path(__file__).parents[2] / "web" / "dist"),
         "BATON_DATABASE_URL": DATABASE,
         "BATON_DB_SCHEMA": SCHEMA,
         "BATON_PORT": str(port),

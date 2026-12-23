@@ -36,6 +36,7 @@ export function PageForm({
     <Dialog
       open
       wide
+      dirty={page !== start || names !== start.aliases.join(", ")}
       onClose={onClose}
       title={name}
       footer={

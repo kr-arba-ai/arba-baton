@@ -177,6 +177,7 @@ export function Dialog({
   children,
   footer,
   wide,
+  dirty,
 }: {
   open: boolean;
   onClose: () => void;
@@ -185,13 +186,18 @@ export function Dialog({
   children?: ReactNode;
   footer?: ReactNode;
   wide?: boolean;
+  /** 적던 것이 있다. 실수로 바깥이나 Esc를 눌러도 닫지 않는다 */
+  dirty?: boolean;
 }) {
+  const stay = dirty ? (event: Event) => event.preventDefault() : undefined;
   return (
     <BaseDialog.Root open={open} onOpenChange={(next) => !next && onClose()}>
       <BaseDialog.Portal>
         <BaseDialog.Overlay className="fixed inset-0 z-50 bg-black/35 animate-in" />
         <BaseDialog.Content
           {...(description ? {} : { "aria-describedby": undefined })}
+          onEscapeKeyDown={stay}
+          onInteractOutside={stay}
           className={cn(
             "fixed top-1/2 left-1/2 z-50 flex max-h-[88dvh] w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-xl bg-surface shadow-pop outline-none",
             wide ? "max-w-4xl" : "max-w-lg",
