@@ -1,15 +1,15 @@
-import { useQuery } from "@tanstack/react-query";
 import { FileQuestion } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
-import { Link, useParams } from "react-router";
-import { ApiError, api } from "@/lib/api";
+import { useMemo, useState } from "react";
+import { Link, Navigate, useParams } from "react-router";
+import { askUrl, traceUrl } from "@/knowledge/urls";
+import { ApiError } from "@/lib/api";
 import { useMedia, useSaved, useTitle } from "@/lib/hooks";
 import { FileLinksContext } from "@/parts/markdown";
 import { Dock } from "@/run/dock";
 import { RunHeader } from "@/run/header";
 import { Inspector } from "@/run/inspector";
 import { Splitter } from "@/run/splitter";
-import { followRun, RunContext, type RunStore, useRun } from "@/run/store";
+import { RunContext, useFollow, useRun } from "@/run/store";
 import { Thread } from "@/run/thread";
 import { type Tab, useFileLinks, type View, ViewContext } from "@/run/view";
 import { Button } from "@/ui/button";
@@ -22,18 +22,9 @@ export function Component() {
 }
 
 function Run({ id }: { id: string }) {
-  // 처음 한 번만 받고 그다음은 실시간으로 따라간다. 남겨 두면 다음에 열 때 지난 상태가 잠깐 보인다.
-  const detail = useQuery({ queryKey: ["run", id], queryFn: () => api.run(id), staleTime: Number.POSITIVE_INFINITY, gcTime: 0 });
-  const [store, setStore] = useState<RunStore | null>(null);
-  useEffect(() => {
-    if (!detail.data) return;
-    const [created, stop] = followRun(detail.data);
-    setStore(created);
-    return stop;
-  }, [detail.data]);
-
-  if (detail.error)
-    return detail.error instanceof ApiError && detail.error.status === 404 ? (
+  const { store, error, refetch } = useFollow(id);
+  if (error)
+    return error instanceof ApiError && error.status === 404 ? (
       <Empty
         icon={<FileQuestion />}
         title="없는 작업입니다"
@@ -47,10 +38,14 @@ function Run({ id }: { id: string }) {
       </Empty>
     ) : (
       <Page>
-        <Problem error={detail.error} retry={detail.refetch} />
+        <Problem error={error} retry={refetch} />
       </Page>
     );
   if (!store) return <Loading />;
+  // 지식에 물은 것과 위키 정리도 작업이지만 보는 곳이 다르다
+  const { source } = store.getState().run;
+  if (source === "ask") return <Navigate to={askUrl(id)} replace />;
+  if (source === "wiki") return <Navigate to={traceUrl(id)} replace />;
   return (
     <RunContext value={store}>
       <RunView />

@@ -5,7 +5,7 @@
  * 진행 기록에만 쌓고 요약은 건드리지 않는다. 그래야 끝난 작업을 열 때 지난 상태로 되돌아갔다 오지 않는다.
  */
 
-import type { Approval, ApprovalKind, Run, RunDetail, RunEvent, Step, StepSpec, Turn } from "@/lib/types";
+import type { Approval, ApprovalKind, Run, RunDetail, RunEvent, Step, StepSpec, Turn, WikiChange, WikiKind } from "@/lib/types";
 
 export type Entry = { at: string } & (
   | { kind: "attempt"; attempt: number; model: string }
@@ -47,6 +47,16 @@ export interface Review {
   added: string[]; // 이 검토가 더한 단계
 }
 
+/** 위키 정리가 어디까지 됐는지. */
+export interface Building {
+  /** 지금 읽는 문서의 이름과 부분. 긴 문서는 나눠 읽는다 */
+  document: string;
+  part: number;
+  parts: number;
+  pages: { title: string; kind: WikiKind; done: boolean }[];
+  saved: WikiChange[];
+}
+
 /** 총괄과 검토처럼 단계에 속하지 않는 일이 지금 쓰고 있는 글의 자리. */
 export const LEAD = "";
 /** 그런 일의 기록은 몇 번째 요청의 어느 노드에서 한 일인지에 따라 나눠 모은다. */
@@ -66,6 +76,9 @@ export interface RunState {
   work: { ms: number; since: string | null; last: string };
   typing: Record<string, Typing>;
   draft: Draft | null;
+  /** 지식에 물었을 때, 모델이 답하기 전에 찾아 둔 문서 조각과 위키 글의 수 */
+  found: { passages: number; pages: number } | null;
+  building: Building | null;
   summarySeq: number;
   seq: number;
 }
@@ -83,6 +96,8 @@ export function initial(detail: RunDetail): RunState {
     work: { ms: 0, since: null, last: "" },
     typing: {},
     draft: null,
+    found: null,
+    building: null,
     summarySeq: detail.last_seq,
     seq: 0,
   };
@@ -166,6 +181,7 @@ export function reduce(before: RunState, events: RunEvent[]): RunState {
         state.nodes = {};
         state.at = { turn: data.n, node: "" };
         state.draft = null;
+        state.found = null;
         if (live) {
           const steps = state.steps.map((s) =>
             s.status === "pending" || s.status === "running" ? { ...s, status: "cancelled" as const } : s,
@@ -178,6 +194,7 @@ export function reduce(before: RunState, events: RunEvent[]): RunState {
             files: data.files,
             plan: null,
             report: "",
+            sources: [],
             created_at: at,
             finished_at: null,
           };
@@ -261,7 +278,35 @@ export function reduce(before: RunState, events: RunEvent[]): RunState {
         state.draft = null;
         if (live) {
           state.run = { ...state.run, report: data.report, title: (state.run.turn === 1 && data.title) || state.run.title };
-          patchTurn(state.run.turn, { report: data.report, finished_at: at });
+          patchTurn(state.run.turn, { report: data.report, sources: data.sources ?? [], finished_at: at });
+        }
+        break;
+
+      case "ask.found":
+        state.found = data;
+        break;
+      case "wiki.reading":
+        state.building = {
+          document: data.title,
+          part: data.part,
+          parts: data.parts,
+          pages: [],
+          saved: state.building?.saved ?? [],
+        };
+        break;
+      case "wiki.planned":
+        if (state.building) state.building = { ...state.building, pages: data.pages.map((p: object) => ({ ...p, done: false })) };
+        break;
+      case "wiki.written":
+        if (state.building) {
+          const pages = state.building.pages.map((p) => (p.title === data.title ? { ...p, done: true } : p));
+          state.building = { ...state.building, pages };
+        }
+        break;
+      case "wiki.saved":
+        if (state.building) {
+          const ids = new Set(data.pages.map((p: WikiChange) => p.id));
+          state.building = { ...state.building, saved: [...state.building.saved.filter((p) => !ids.has(p.id)), ...data.pages] };
         }
         break;
 

@@ -1,5 +1,6 @@
-import { createContext, memo, use, useMemo } from "react";
+import { createContext, memo, type ReactNode, use, useMemo } from "react";
 import Render, { type Components } from "react-markdown";
+import { Link } from "react-router";
 import remarkGfm from "remark-gfm";
 import { cn } from "@/lib/cn";
 import { splitBlocks } from "@/lib/markdown";
@@ -13,8 +14,17 @@ export interface FileLinks {
 }
 export const FileLinksContext = createContext<FileLinks | null>(null);
 
+/** `#cite/3`으로 이어 둔 근거 번호를 그리는 법. 근거가 있는 글(지식 화면)에서 채운다. */
+export const CiteContext = createContext<((n: number) => ReactNode) | null>(null);
+
 const components: Components = {
-  a: ({ node: _, ...rest }) => <a target="_blank" rel="noreferrer" {...rest} />,
+  a: ({ node: _, href = "", ...rest }) => {
+    const cite = use(CiteContext);
+    const n = href.match(/^#cite\/(\d+)$/)?.[1];
+    if (cite && n) return cite(Number(n));
+    if (href.startsWith("/knowledge?")) return <Link to={href} {...rest} />; // 에이전트가 등록한 문서를 출처로 적은 것
+    return <a target="_blank" rel="noreferrer" href={href} {...rest} />;
+  },
   pre: ({ children }) => {
     const code = (children as { props?: { className?: string; children?: string } })?.props;
     const language = code?.className?.match(/language-([\w+#-]+)/)?.[1];

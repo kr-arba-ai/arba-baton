@@ -60,6 +60,8 @@ export interface Turn {
   files: string[];
   plan: { title: string; summary: string } | null;
   report: string;
+  /** 답에 단 근거. 지식에 물었을 때만 있다 */
+  sources: Source[];
   created_at: string;
   finished_at: string | null;
 }
@@ -238,6 +240,22 @@ export interface KnowledgeDocument {
   error: string;
   chunk_count: number;
   created_at: string;
+  /** 웹 페이지를 등록했으면 그 주소 */
+  source: string;
+  /** 위키에 반영했는지. 빈 글이면 아직, `waiting`이면 차례를 기다린다 */
+  wiki: "" | "waiting" | "done";
+  /** 이 문서의 요약 글 */
+  page_id: string | null;
+  summary: string | null;
+}
+
+/** 문서를 등록하고 받는 답. `same_name`은 이름이 같은 다른 문서다. */
+export interface AddedDocument {
+  id: string;
+  title: string;
+  created: boolean;
+  updated?: boolean;
+  same_name: { id: string; title: string; created_at: string }[];
 }
 
 export interface Chunk {
@@ -252,6 +270,89 @@ export interface Found extends Omit<Chunk, "token_count"> {
   document_id: string;
   title: string;
   score: number;
+}
+
+/** 글에 단 근거 하나. 그 문서를 지웠거나 그 부분이 바뀌었으면 `document_id`가 없다. */
+export interface Source {
+  n: number;
+  document_id: string | null;
+  position: number;
+  title: string;
+  heading: string;
+  content: string;
+}
+
+export type WikiKind = "summary" | "concept" | "entity" | "howto" | "answer";
+
+export interface WikiRef {
+  id: string;
+  title: string;
+  kind: WikiKind;
+  summary: string;
+}
+
+export interface WikiRow extends WikiRef {
+  aliases: string[];
+  version: number;
+  /** 사람이 고친 글 */
+  edited: boolean;
+  /** 모델이 새 내용을 제안했다 */
+  proposed: boolean;
+  updated_at: string;
+  /** 이 글로 이어진 글의 수 */
+  links: number;
+  /** 근거로 삼은 문서의 수 */
+  documents: number;
+}
+
+export interface WikiChange {
+  id: string;
+  title: string;
+  kind: WikiKind;
+  change: "created" | "updated" | "proposed";
+}
+
+export interface WikiTrouble {
+  page_id: string;
+  title: string;
+  kind: "proposal" | "conflict" | "gone" | "broken" | "alone";
+  text: string;
+}
+
+export interface Wiki {
+  pages: WikiRow[];
+  log: { id: number; run_id: string | null; title: string; pages: WikiChange[]; created_at: string }[];
+  troubles: WikiTrouble[];
+  /** 마지막 정리 */
+  run: Pick<Run, "id" | "status" | "error" | "model"> | null;
+}
+
+export interface WikiText {
+  title: string;
+  kind: WikiKind;
+  summary: string;
+  aliases: string[];
+  body: string;
+}
+
+export interface WikiPage extends WikiText {
+  id: string;
+  version: number;
+  edited: boolean;
+  proposal: (WikiText & { sources: Source[]; reason: string }) | null;
+  updated_at: string;
+  sources: Source[];
+  links: WikiRef[];
+  backlinks: WikiRef[];
+  revisions: { version: number; title: string; reason: string; author: "model" | "person"; created_at: string }[];
+}
+
+/** 전에 물은 것 */
+export interface Asked {
+  id: string;
+  title: string;
+  status: RunStatus;
+  created_at: string;
 }
 
 export interface Memory {
@@ -294,6 +395,13 @@ export interface Settings {
   /** 모델마다 정해 둔, 평소 생각할 정도 */
   efforts: Record<string, Level>;
   options: RunOptions;
+  /** 지식에 답하고 위키를 정리하는 모델. 빈 글이면 기본 모델 */
+  knowledge_model: string;
+  knowledge_effort: Effort;
+  /** 문서를 등록하면 바로 위키에 반영한다 */
+  wiki_auto: boolean;
+  /** 위키를 쓸 때 지킬 것 */
+  wiki_rules: string;
   prices: Record<string, { input: number; output: number; cache_read?: number | null }>;
   about: { schema: string; data_dir: string; embedding_model: string; vector: boolean; version: string };
 }

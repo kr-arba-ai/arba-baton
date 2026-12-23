@@ -1,5 +1,7 @@
-import { createContext, use } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { createContext, use, useEffect, useState } from "react";
 import { createStore, type StoreApi, useStore } from "zustand";
+import { api } from "@/lib/api";
 import type { Run, RunDetail, RunEvent } from "@/lib/types";
 import { initial, type RunState, reduce } from "./reducer";
 import { listen } from "./stream";
@@ -21,7 +23,7 @@ export function usePatchRun(): (change: Partial<Run>) => void {
 }
 
 /** 작업 하나의 상태를 만들고 실시간 사건을 잇는다. 돌려주는 함수를 부르면 끊는다. */
-export function followRun(detail: RunDetail): [RunStore, () => void] {
+function followRun(detail: RunDetail): [RunStore, () => void] {
   const store = createStore<RunState>(() => initial(detail));
   let waiting: RunEvent[] = [];
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -47,4 +49,23 @@ export function followRun(detail: RunDetail): [RunStore, () => void] {
       clearTimeout(timer);
     },
   ];
+}
+
+/** 작업 하나를 열어 두는 동안 따라간다. */
+export function useFollow(id: string) {
+  // 처음 한 번만 받고 그다음은 실시간으로 따라간다. 남겨 두면 다음에 열 때 지난 상태가 잠깐 보인다.
+  const { data, error, refetch } = useQuery({
+    queryKey: ["run", id],
+    queryFn: () => api.run(id),
+    staleTime: Number.POSITIVE_INFINITY,
+    gcTime: 0,
+  });
+  const [store, setStore] = useState<RunStore | null>(null);
+  useEffect(() => {
+    if (!data) return;
+    const [created, stop] = followRun(data);
+    setStore(created);
+    return stop;
+  }, [data]);
+  return { store, error, refetch };
 }
