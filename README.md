@@ -15,18 +15,14 @@
 
 ```mermaid
 flowchart LR
-    doc["문서"] --> cut["조각 나누기<br/>제목 → 문단 → 문장"]
+    doc["문서"] --> cut["조각 나누기"]
     cut --> words[("낱말<br/>Kiwi 형태소")]
-    cut --> vec[("뜻<br/>bge-m3, pgvector")]
-    q((물음)) --> bm["낱말로 찾기<br/>BM25"]
-    q --> near["뜻으로 찾기<br/>코사인 거리"]
-    words --> bm
-    vec --> near
-    bm --> rrf["순위 합치기<br/>RRF"]
-    near --> rrf
-    rrf -- "원문 8조각" --> answer["모델이<br/>근거를 달아 답하기"]
-    wiki[("위키 글 2개")] --> answer
-    answer -. 모자라면 더 찾기 .-> q
+    cut --> vec[("뜻<br/>bge-m3")]
+    words -- BM25 --> rrf["순위 합치기<br/>RRF"]
+    vec -- "코사인 거리" --> rrf
+    q((물음)) --> rrf
+    rrf -- "원문 8조각" --> answer["모델이 근거를<br/>달아 답하기"]
+    wiki[("위키")] -- "글 2개" --> answer
 ```
 
 - **한국어를 낱말로 나눠 찾습니다.** PostgreSQL에는 한국어 사전이 없어 `신청했습니다`와 `신청하는`이 다른 낱말이 됩니다. Kiwi로 낱말을 뽑고 BM25를 SQL로 직접 계산합니다.
