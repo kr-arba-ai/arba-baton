@@ -201,7 +201,7 @@ Windows에서 만들고 시험했습니다. 켜고 끄는 스크립트는 PowerS
   claude mcp add --transport http baton http://127.0.0.1:18470/mcp
   ```
 
-- **뜻으로 찾기**: DB에 pgvector를 설치해 `CREATE EXTENSION vector;`를 실행하고, `.env`의 `BATON_EMBEDDING_MODEL`에 `ollama:bge-m3` 같은 임베딩 모델을 적습니다. 먼저 등록해 둔 문서도 다시 켤 때 함께 채웁니다.
+- **뜻으로 찾기**: DB에 pgvector를 설치해 `CREATE EXTENSION vector;`를 실행하고, `.env`에 `BATON_EMBEDDING_MODEL=local:bge-m3`를 적고 다시 켭니다. bge-m3는 바톤 서버 안에서 ONNX Runtime으로 돌아 따로 켜 둘 프로그램이 없습니다. 그래픽카드 대신 CPU를 쓰고, 처음 한 번 모델 파일 585MB를 받습니다. 먼저 등록해 둔 문서도 뒤에서 채웁니다.
 - **LangSmith**: `.env`에서 `LANGSMITH_TRACING=true`로 바꾸면 같은 기록을 LangSmith에서도 봅니다. 개인정보는 가려서 보냅니다.
 
 ## 안전장치

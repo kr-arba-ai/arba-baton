@@ -54,8 +54,18 @@ async def get_settings(app: App) -> dict[str, Any]:
     """새 작업의 기본값과 서버 정보."""
     values = await app.config.values()
     values["options"] = RunOptions(**values["options"]).model_dump(exclude={"grants"})
-    about = {"schema": app.settings.db_schema, "data_dir": str(app.settings.data_dir), "embedding_model": app.settings.embedding_model}
-    return values | {"about": about | {"vector": bool(app.db.vector_schema), "version": baton.__version__}}
+    done, chunks = await app.services.knowledge.embedded()
+    about = {
+        "version": baton.__version__,
+        "schema": app.settings.db_schema,
+        "data_dir": str(app.settings.data_dir),
+        "embedding_model": app.settings.embedding_model,
+        "embedding_error": app.services.knowledge.embedding_error,
+        "embedded": done,
+        "chunks": chunks,
+        "vector": bool(app.db.vector_schema),
+    }
+    return values | {"about": about}
 
 
 @router.patch("/settings", status_code=204)

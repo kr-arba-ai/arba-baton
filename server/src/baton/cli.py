@@ -65,6 +65,7 @@ async def _migrate(settings: Settings) -> int:
 
 
 async def _doctor(settings: Settings) -> int:
+    from baton.llm.bge import BgeM3
     from baton.llm.registry import ModelRegistry
 
     ok = True
@@ -89,7 +90,10 @@ async def _doctor(settings: Settings) -> int:
     except psycopg.OperationalError as error:
         line(False, "PostgreSQL", str(error).strip().splitlines()[0])
     line((settings.web_dir / "index.html").exists(), "화면", str(settings.web_dir))
-    for provider in await ModelRegistry(settings).catalog():
+    models = ModelRegistry(settings)
+    if isinstance(found := models.embeddings(), BgeM3):
+        line(found.downloaded, "bge-m3", str(found.folder) if found.downloaded else "처음 쓸 때 585MB를 받습니다", needed=False)
+    for provider in await models.catalog():
         line(
             provider["ready"],
             provider["name"],

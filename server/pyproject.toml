@@ -26,6 +26,9 @@ dependencies = [
     "python-multipart>=0.0.37",
     "pypdf>=7.4.2",
     "kiwipiepy>=0.26.0",
+    "onnxruntime>=1.32.0,<2",
+    "tokenizers>=1.0.0,<2",
+    "numpy>=2.5",
 ]
 
 [dependency-groups]

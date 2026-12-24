@@ -63,7 +63,14 @@ export function Documents() {
     if (old.length)
       toast.info(`이름이 같은 문서가 있어 둘 다 두었습니다: ${names(old)}`, {
         duration: 12_000,
-        action: { label: "옛것 지우기", onClick: () => askRemove(old, "먼저 등록한 ") },
+        action: {
+          label: "옛것 지우기",
+          onClick: () => {
+            // 알림은 초점을 잃으면 전에 있던 칸으로 돌려준다. 창을 연 뒤에 그러면 가려진 칸이 초점을 가져가므로 먼저 돌려받는다
+            if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+            askRemove(old, "먼저 등록한 ");
+          },
+        },
       });
   };
   const upload = useMutation({ mutationFn: api.uploadDocuments, onSuccess: tell });

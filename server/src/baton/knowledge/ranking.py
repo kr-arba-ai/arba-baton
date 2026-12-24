@@ -16,12 +16,14 @@ def _bm25(items: str, words: str, owner: str) -> str:
 with asked as (select distinct unnest(%(terms)s::text[]) as term),
      total as (select count(*)::float8 as n, greatest(avg(token_count), 1)::float8 as mean from {items}),
      hits as (select t.{owner} as id, t.term, t.count::float8 as tf from {words} t join asked using (term)),
-     seen as (select term, count(*)::float8 as df from hits group by term)
-select i.id,
-       sum(ln(1 + (total.n - seen.df + 0.5) / (seen.df + 0.5))
+     seen as (select term, count(*)::float8 as df from hits group by term),
+     weights as (select term, ln(1 + (total.n - coalesce(seen.df, 0) + 0.5) / (coalesce(seen.df, 0) + 0.5)) as weight
+                   from asked left join seen using (term) cross join total)
+select i.id, sum(weight) / (select sum(weight) from weights) as covered,
+       sum(weight
            * hits.tf * (%(k1)s + 1)
            / (hits.tf + %(k1)s * (1 - %(b)s + %(b)s * i.token_count / total.mean))) as score
-  from hits join seen using (term) join {items} i on i.id = hits.id cross join total
+  from hits join weights using (term) join {items} i on i.id = hits.id cross join total
  group by i.id order by score desc, i.id limit %(limit)s
 """
 
@@ -51,8 +53,8 @@ select c.document_id, d.title, c.position, c.heading, c.content
 """
 
 
-async def by_words(db: Db, sql: str, query: str, limit: int) -> list[Any]:
-    """질문과 낱말이 많이 겹치는 것부터 id를 돌려준다."""
+async def by_words(db: Db, sql: str, query: str, limit: int, covering: float = 0) -> list[Any]:
+    """질문과 낱말이 많이 겹치는 것부터 id를 돌려준다. `covering`은 질문의 낱말이 얼마나 나와야 하는지(드문 낱말일수록 무겁게, 0~1)."""
     words = await asyncio.to_thread(terms, query)
     rows = await db.rows(sql, {"terms": words, "k1": K1, "b": B, "limit": limit}) if words else []
-    return [r["id"] for r in rows]
+    return [r["id"] for r in rows if r["covered"] >= covering]

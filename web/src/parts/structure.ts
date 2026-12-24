@@ -346,13 +346,14 @@ export const PARTS: Record<string, Part> = {
     why: "한국어는 조사와 어미가 붙어서 '검색했습니다'와 '검색하는'이 다른 낱말이 됩니다. PostgreSQL의 전문 검색에는 한국어 사전이 없어서, Kiwi 형태소 분석으로 낱말을 뽑고 BM25 점수를 SQL로 직접 계산합니다. 임베딩 모델이 없어도 동작합니다.",
     how: [
       "마크다운은 제목 단위로 먼저 나누고, 긴 것만 문단과 문장에서 다시 나눕니다. 조각마다 제목의 경로를 함께 둡니다.",
-      "임베딩을 켜면 pgvector의 거리 순위를 더해 두 순위를 RRF로 합칩니다. 점수의 크기가 다른 두 방법을 순위만으로 섞습니다.",
+      "임베딩을 켜면 pgvector의 거리 순위를 더해 두 순위를 RRF로 합칩니다. 점수의 크기가 다른 두 방법을 순위만으로 섞습니다. 흔한 낱말만 겹친 조각과 뜻이 너무 먼 조각은 합치기 전에 뺍니다.",
+      "임베딩 모델 bge-m3는 ONNX Runtime으로 서버 안에서 CPU로 돌립니다. 그래픽카드 메모리는 로컬 채팅 모델에 남겨 둡니다. 문서를 등록하면 낱말로는 바로 찾을 수 있고, 임베딩은 뒤에서 채웁니다.",
       "찾은 조각에는 번호를 붙여 건네고, 답에 달린 번호를 누르면 그 문서의 그 자리가 열립니다.",
       "작업을 하는 에이전트는 처음에 문서와 위키 글의 제목만 봅니다. 내용은 필요할 때 search_knowledge와 read_wiki로 읽습니다.",
     ],
     limits:
       "임베딩 모델을 바꿔도 되게 벡터의 차원을 정하지 않아서 색인 없이 모두 비교합니다. 문서가 아주 많아지면 차원을 고정하고 HNSW 색인을 더해야 합니다.",
-    code: ["server/src/baton/knowledge/service.py", "server/src/baton/knowledge/text.py"],
+    code: ["server/src/baton/knowledge/service.py", "server/src/baton/llm/bge.py", "server/src/baton/knowledge/text.py"],
   },
 };
 

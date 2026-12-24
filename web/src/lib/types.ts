@@ -403,7 +403,16 @@ export interface Settings {
   /** 위키를 쓸 때 지킬 것 */
   wiki_rules: string;
   prices: Record<string, { input: number; output: number; cache_read?: number | null }>;
-  about: { schema: string; data_dir: string; embedding_model: string; vector: boolean; version: string };
+  about: {
+    schema: string;
+    data_dir: string;
+    embedding_model: string;
+    embedding_error: string;
+    embedded: number;
+    chunks: number;
+    vector: boolean;
+    version: string;
+  };
 }
 
 export type Check =

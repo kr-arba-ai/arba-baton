@@ -528,9 +528,15 @@ function About({ about }: { about: Settings["about"] }) {
           <dd className="min-w-0 break-all font-mono text-xs leading-5">{about.data_dir}</dd>
           <dt>지식 검색</dt>
           <dd>
-            {about.embedding_model && about.vector
-              ? `낱말(BM25) + 뜻(pgvector, ${about.embedding_model})`
-              : "낱말(BM25)만. 뜻으로도 찾으려면 .env에 BATON_EMBEDDING_MODEL을 적으세요"}
+            {!about.embedding_model
+              ? "낱말(BM25)만. 뜻으로도 찾으려면 .env에 BATON_EMBEDDING_MODEL=local:bge-m3를 적으세요"
+              : !about.vector
+                ? "낱말(BM25)만. 뜻으로도 찾으려면 DB에 pgvector가 필요합니다"
+                : `낱말(BM25) + 뜻(${about.embedding_model})`}
+            {about.vector && about.embedded < about.chunks && (
+              <span className="ml-2 text-ink-3">{`뜻으로 찾을 준비 중 ${about.embedded}/${about.chunks}조각`}</span>
+            )}
+            {about.embedding_error && <p className="text-red">{about.embedding_error}</p>}
           </dd>
           <dt>HTTP API</dt>
           <dd>

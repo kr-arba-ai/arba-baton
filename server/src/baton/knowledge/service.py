@@ -23,12 +23,14 @@ from pydantic import ConfigDict
 from baton.db.pool import Db, clean
 from baton.knowledge.ranking import CHUNKS, by_words
 from baton.knowledge.text import Piece, split, terms
+from baton.llm.bge import BgeM3
 from baton.workspace import to_text
 
 log = logging.getLogger(__name__)
 
 RRF = 60  # 두 순위를 합칠 때 1위의 힘을 누그러뜨리는 값
-EMBED_AT_ONCE = 64
+EMBED_AT_ONCE = 8  # 자주 저장해야 서버를 꺼도 한 일이 남는다
+COVERING = 0.5  # 뜻으로도 찾을 때, 낱말로 찾은 것은 물음의 낱말이 이만큼은 나와야 센다
 
 # 문서를 새 판으로 바꿔도 그대로인 부분이 있다. 위키 글의 근거가 그 부분이면 새 문서로 이어 준다.
 _REJOIN = """
@@ -43,6 +45,9 @@ class Knowledge:
         self.db = db
         self.embeddings = embeddings if db.vector_schema else None
         self.embedding_name = embedding_name
+        self.floor: float = getattr(embeddings, "floor", -1)  # 이보다 뜻이 먼 조각은 버린다(코사인)
+        self.embedding_error = ""
+        self._more = asyncio.Event()  # 임베딩을 만들 조각이 생겼다
 
     # 등록 ----------------------------------------------------
 
@@ -88,7 +93,6 @@ class Knowledge:
 
     async def _index(self, document_id: str, title: str, pieces: Sequence[Piece]) -> None:
         counted = await asyncio.to_thread(lambda: [Counter(terms(f"{title}\n{p.heading}\n{p.content}")) for p in pieces])
-        vectors = await self.embeddings.aembed_documents([_labelled(title, p) for p in pieces]) if self.embeddings and pieces else None
         async with self.db.pool.connection() as conn, conn.transaction(), conn.cursor() as cur:
             await cur.execute("delete from chunks where document_id = %s", (document_id,))
             for position, (piece, count) in enumerate(zip(pieces, counted, strict=True)):
@@ -103,11 +107,6 @@ class Knowledge:
                         "insert into chunk_terms (chunk_id, term, count) select %s, * from unnest(%s::text[], %s::int[])",
                         (row["id"], list(count), list(count.values())),
                     )
-                if vectors is not None:
-                    await cur.execute(
-                        f"update chunks set embedding = %s::{self._vector}, embedding_model = %s where id = %s",
-                        (_literal(vectors[position]), self.embedding_name, row["id"]),
-                    )
             await cur.execute(
                 "update documents set status = 'ready', error = '', chunk_count = %s where id = %s", (len(pieces), document_id)
             )
@@ -118,9 +117,34 @@ class Knowledge:
                 (document_id,),
             )
             await cur.execute(_REJOIN)
+        self._more.set()
+
+    async def keep_embedding(self) -> None:
+        """임베딩이 없는 조각을 뒤에서 채운다. 등록은 이것을 기다리지 않는다. 그동안에도 낱말로는 찾을 수 있다."""
+        while self.embeddings:
+            self._more.clear()
+            try:
+                if count := await self.embed_missing():
+                    log.info("문서 조각 %d개의 임베딩을 만들었습니다", count)
+                self.embedding_error = ""
+            except Exception as error:  # 다음 문서를 등록하거나 서버를 다시 켤 때 또 해 본다
+                self.embedding_error = str(error)[:300] or type(error).__name__
+                log.warning("문서의 임베딩을 만들지 못했습니다: %s", error)
+            await self._more.wait()
+
+    def close(self) -> None:
+        if isinstance(self.embeddings, BgeM3):
+            self.embeddings.close()
+
+    async def embedded(self) -> tuple[int, int]:
+        """(뜻으로 찾을 수 있는 조각, 모든 조각)."""
+        row = await self.db.row(
+            "select count(*) as n, count(*) filter (where embedding_model = %s) as done from chunks", (self.embedding_name,)
+        )
+        return (row["done"], row["n"]) if row and self.embeddings else (0, 0)
 
     async def embed_missing(self) -> int:
-        """임베딩을 켜거나 모델을 바꾸기 전에 등록한 문서도 뜻으로 찾을 수 있게 한다."""
+        """임베딩이 없는 조각을 채운다. 임베딩을 켜거나 모델을 바꾸기 전에 등록한 문서도 뜻으로 찾게 된다."""
         done = 0
         while self.embeddings:
             rows = await self.db.rows(
@@ -169,9 +193,9 @@ class Knowledge:
     # 검색 ----------------------------------------------------
 
     async def search(self, query: str, k: int = 6) -> list[Document]:
-        ranked = [await by_words(self.db, CHUNKS, query, k * 4)]
-        if self.embeddings:
-            ranked.append(await self._by_meaning(query, k * 4))
+        meaning = await self._by_meaning(query, k * 4)
+        # 다른 말로 물으면 '어떻게' 같은 흔한 낱말만 겹친 조각이 뜻이 맞는 조각을 밀어낸다. 뜻으로 찾은 것이 있으면 그런 것은 뺀다
+        ranked = [await by_words(self.db, CHUNKS, query, k * 4, COVERING if meaning else 0), meaning]
         score: Counter[int] = Counter()
         for ids in ranked:
             for rank, chunk_id in enumerate(ids):
@@ -190,13 +214,22 @@ class Knowledge:
         ]
 
     async def _by_meaning(self, query: str, limit: int) -> list[int]:
-        assert self.embeddings is not None
-        vector = _literal(await self.embeddings.aembed_query(query))
+        """뜻이 가까운 것부터. 아직 임베딩이 없거나 모델이 답하지 않으면 빈 목록이고, 그때는 낱말로만 찾는다."""
+        if not self.embeddings or not await self.db.value(
+            "select 1 from chunks where embedding_model = %s limit 1", (self.embedding_name,)
+        ):
+            return []
+        try:
+            vector = _literal(await self.embeddings.aembed_query(query))
+        except Exception as error:
+            log.warning("뜻으로 찾지 못해 낱말로만 찾습니다: %s", error)
+            return []
         rows = await self.db.rows(
-            f"select id from chunks where embedding_model = %s order by embedding operator({self._quoted}.<=>) %s::{self._vector} limit %s",
-            (self.embedding_name, vector, limit),
+            f"select id, 1 - (embedding operator({self._quoted}.<=>) %s::{self._vector}) as near from chunks"
+            " where embedding_model = %s order by near desc, id limit %s",
+            (vector, self.embedding_name, limit),
         )
-        return [r["id"] for r in rows]
+        return [r["id"] for r in rows if r["near"] >= self.floor]
 
     def as_retriever(self, k: int = 6) -> KnowledgeRetriever:
         return KnowledgeRetriever(knowledge=self, k=k)

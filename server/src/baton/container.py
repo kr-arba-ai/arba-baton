@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import logging
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
@@ -34,8 +33,6 @@ from baton.runtime.bus import Bus
 from baton.runtime.librarian import Librarian
 from baton.runtime.manager import RunManager
 from baton.tools.mcp import McpHub
-
-log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -75,10 +72,11 @@ async def open_container(settings: Settings, *, models: ModelRegistry | None = N
         others = {"ask": build_ask_graph(checkpointer, store), "wiki": build_wiki_graph(checkpointer)}
         manager = RunManager(settings, db, bus, runs, config, services, graph, others)
         evals, librarian = EvalRunner(db, manager), Librarian(config, runs, services, manager)
-        embedding = asyncio.create_task(_embed(services.knowledge), name="baton-embed")
+        embedding = asyncio.create_task(services.knowledge.keep_embedding(), name="baton-embed")
         try:
             yield Container(settings, db, bus, config, runs, services, store, {"run": graph, **others}, manager, librarian, evals)
         finally:
+            services.knowledge.close()
             embedding.cancel()
             with suppress(asyncio.CancelledError):
                 await embedding
@@ -86,12 +84,3 @@ async def open_container(settings: Settings, *, models: ModelRegistry | None = N
             await manager.close()
             await services.mcp.close()
             await models.close()
-
-
-async def _embed(knowledge: Knowledge) -> None:
-    """임베딩을 켜기 전에 등록한 문서도 뜻으로 찾을 수 있게, 켜질 때 뒤에서 채운다."""
-    try:
-        if count := await knowledge.embed_missing():
-            log.info("문서 조각 %d개의 임베딩을 새로 만들었습니다", count)
-    except Exception as error:  # 임베딩 모델이 답하지 않아도 낱말로는 찾을 수 있다
-        log.warning("문서의 임베딩을 만들지 못했습니다: %s", error)

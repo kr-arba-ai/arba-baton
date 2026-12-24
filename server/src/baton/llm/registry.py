@@ -26,6 +26,7 @@ from langchain_core.language_models import BaseChatModel
 from baton.config import Settings
 from baton.domain.effort import Efforts
 from baton.llm import strata
+from baton.llm.bge import BgeM3
 from baton.llm.cli.antigravity import AntigravityDriver, ChatAntigravity
 from baton.llm.cli.chat import ChatCli
 from baton.llm.cli.claude import ChatClaudeCode, ClaudeDriver
@@ -214,6 +215,10 @@ class ModelRegistry:
         from langchain.embeddings import init_embeddings
 
         provider, _, model = self.settings.embedding_model.partition(":")
+        if provider == "local":
+            if model != "bge-m3":
+                raise ValueError(f"바톤 안에서 돌릴 수 있는 임베딩 모델은 local:bge-m3뿐입니다: {self.settings.embedding_model}")
+            return BgeM3(self.settings.data_dir / "models" / model)
         extra = {"base_url": self.settings.ollama_base_url} if provider == "ollama" else {}
         return init_embeddings(model, provider=provider, **extra)
 
